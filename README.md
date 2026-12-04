@@ -6,7 +6,9 @@
 
 **A community radar for the devices around you.**
 
-![SignalTactics radar running on macOS](docs/screenshot.png)
+<!-- Add a screenshot at docs/screenshot.png, but SANITISE it first: filter to
+     your own devices (e.g. just TVs) so no bystanders' device identifiers are
+     captured. Never commit a raw scan of a shared space. -->
 
 </div>
 
