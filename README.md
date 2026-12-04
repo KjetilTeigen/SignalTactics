@@ -134,9 +134,23 @@ This project is for curiosity, home automation, device inventory and learning ho
 - [ ] Grow the decoder library with community captures
 - [ ] Optional MQTT / home-automation output ("TV left on" → notification)
 
+## 👤 Authors & credits
+
+Created and maintained by **Kjetil Teigen Hansen (TeigenRF)**.
+
+Built with the help of AI assistants: roughly half of the early groundwork was
+done together with Google Gemini, and ongoing development is done with Claude.
+Community contributors are credited in the git history and release notes.
+
 ## 📄 License
 
-Released under the [MIT License](LICENSE). Use it, fork it, build on it.
+Released under the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
+
+In short: you're free to use, study, share and modify this software, but any
+distributed derivative must also be open under the GPL-3.0. Keeping the decoder
+library open is the whole point.
+
+Copyright (C) 2026 Kjetil Teigen Hansen (TeigenRF).
 
 ---
 
