@@ -3,10 +3,10 @@
 A curated list of public projects, databases and research we can learn from to
 grow the SignalTactics decoder library. Use these for reference and inspiration.
 
-**Licensing matters.** SignalTactics is GPL-3.0. You may port code from a
-GPL-3.0 (or GPL-3.0-compatible, like MIT/BSD/Apache-2.0) project into ours, with
-attribution. You may **not** copy code from a GPL-2.0-only project into this
-one (GPL-2.0-only and GPL-3.0 are incompatible). Protocol *facts* and data
+**Licensing matters.** SignalTactics is AGPL-3.0. You may port code from a
+GPL-3.0 or AGPL-3.0 project, or from a permissive one (MIT/BSD/Apache-2.0), into
+ours, with attribution; the result stays AGPL-3.0. You may **not** copy code from
+a GPL-2.0-only project into this one (GPL-2.0-only is incompatible). Protocol *facts* and data
 formats are not copyrightable, so you can always implement a documented format
 yourself from scratch, whatever the reference's license. When in doubt, describe
 the format in a PR and write a clean implementation.

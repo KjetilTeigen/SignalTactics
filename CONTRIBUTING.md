@@ -2,7 +2,7 @@
 
 Thank you for helping map the Bluetooth world. This project only works if the community pitches in, so contributions of every size are genuinely welcome, from "here is a weird device I found" all the way to a polished decoder module.
 
-**The deal (GPL-3.0):** use it, fork it, build on it, but give your improvements back under the same license. Don't take the decoder library, close it up and disappear. Your decoder helps the next person; theirs helps you. That shared library is the real project.
+**The deal (AGPL-3.0):** use it, fork it, build on it, but give your improvements back under the same license, including if you host a modified version as a service. Don't take the decoder library, close it up and disappear. Your decoder helps the next person; theirs helps you. That shared library is the real project.
 
 There are three ways to help, in rough order of effort.
 

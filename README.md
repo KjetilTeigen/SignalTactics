@@ -121,13 +121,14 @@ Adding a decoder is now drop-in: write a small function in `decoders/community.p
 
 ## 🔄 Please contribute back (don't just take it)
 
-This project is free and open under the GPL-3.0 for one reason: so the decoder
+This project is free and open under the AGPL-3.0 for one reason: so the decoder
 library grows for everyone. The deal is simple and, under the license, binding:
 
 - **Use it, fork it, build on it, sell a product with it.** All fine.
-- **But if you improve it or ship it, give the improvements back** under the same
-  GPL-3.0 license. That is the whole point: your decoder helps the next person
-  find their cat, and theirs helps you.
+- **But if you ship it, improve it, or host it as a service, give the
+  improvements back** under the same AGPL-3.0 license. Hosting a modified version
+  counts, that is what AGPL adds over plain GPL. Your decoder helps the next
+  person find their cat, and theirs helps you.
 - **Don't take the decoder library, close it up, and disappear.** That breaks the
   license and, honestly, the spirit of the thing.
 - **Credit the project** if you reuse meaningful parts of it.
@@ -170,11 +171,14 @@ Community contributors are credited in the git history and release notes.
 
 ## 📄 License
 
-Released under the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
+Released under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE).
 
-In short: you're free to use, study, share and modify this software, but any
-distributed derivative must also be open under the GPL-3.0. Keeping the decoder
-library open is the whole point.
+AGPL is chosen on purpose. SignalTactics is a web app, and plain GPL has a
+loophole: someone could run a modified version as a hosted service and never
+share their changes. AGPL closes that. In short: you're free to use, study,
+share, modify and even sell this software, but if you distribute it **or run a
+modified version as a network service**, you must release your source under the
+same AGPL-3.0. Keeping the decoder library open for everyone is the whole point.
 
 Copyright (C) 2026 Kjetil Teigen Hansen (TeigenRF).
 
