@@ -1,0 +1,95 @@
+"""
+SignalTactics - static configuration, Bluetooth constants, and lookup tables.
+Split out of signaltactics.py so the main scanner stays readable.
+"""
+import os
+import socket
+import platform
+
+IS_LINUX = platform.system() == "Linux"
+
+# --- BLUETOOTH CORE SPECIFICATION CONSTANTS (GHOST MODE) ---
+HCI_COMMAND_PKT = 0x01
+HCI_EVENT_PKT = 0x04
+OGF_LE_CTL = 0x08
+OCF_LE_SET_EXT_SCAN_PARAM = 0x0041
+OCF_LE_SET_EXT_SCAN_ENABLE = 0x0042
+SOL_HCI = getattr(socket, 'SOL_HCI', 0)
+HCI_FILTER = 2
+
+APP_CONFIG = {
+    "engine_mode": "GHOST" if IS_LINUX else "LIVE",
+    "adapters": ["hci0"] if IS_LINUX else ["default"],         
+    "active_scan": False if IS_LINUX else True,         
+    "alert_threshold": 0.1,       
+    "csv_logging": True           
+}
+
+# --- Host platform label (who is running this scanner) ---
+def _detect_host_label():
+    sysname = platform.system()
+    if sysname == "Darwin":
+        return "macOS"
+    if sysname == "Windows":
+        return "Windows"
+    if sysname == "Linux":
+        try:
+            if os.path.exists("/etc/wlanpi-release"):
+                return "WLAN Pi"
+        except Exception:
+            pass
+        if "wlanpi" in platform.node().lower():
+            return "WLAN Pi"
+        return "Linux"
+    return sysname or "Host"
+
+HOST_LABEL = _detect_host_label()
+
+CSV_LOG_FILE = "tactical_log.csv"
+TX_POWER_1M = -59  
+PATH_LOSS_EXP = 2.5 
+MAX_HISTORY = 60                      
+
+OUI_URL = "https://standards-oui.ieee.org/oui/oui.csv"
+OUI_FILE = "oui.csv"
+
+# Known Manufacturer Company IDs (Expanded for Deep Identity)
+MFG_DICT = {
+    "004C": "Apple, Inc.", "0006": "Microsoft", "058E": "Meta / Oculus",
+    "0075": "Samsung", "01A6": "Google", "00E0": "Google / Nest",
+    "0087": "Garmin", "001D": "Qualcomm", "02F9": "Garmin",
+    "012D": "Sony Corporation", "00C4": "LG Electronics",
+    "065A": "Zound Industries (Marshall)", "0377": "Mesh Node/Smart Device",
+    "000F": "Broadcom"
+}
+
+# Standard 16-bit / 32-bit UUID Decoder Ring
+COMMON_UUIDS = {
+    "1800": "Generic Access", "1801": "Generic Attribute", "180A": "Device Info",
+    "180F": "Battery", "1812": "HID (Keyboard/Mouse)", "180D": "Heart Rate", 
+    "1809": "Health Thermometer", "1818": "Cycling Power", "1819": "Location/Nav", 
+    "1822": "Pulse Oximeter", "1823": "Weight Scale", "1824": "Transport Discovery",
+    "FE9F": "Google", "FE8F": "Apple", "FD6F": "Contact Tracing", "FE99": "Polo",
+    "FE2C": "Google Fast Pair", "FE19": "Google", "FE33": "Mi Band", "FEBE": "Bose",
+    "FEE3": "Anki", "FEED": "Tile", "FEA0": "Google", "FE03": "Amazon",
+    "0000110A": "A2DP Audio Source", "0000110B": "A2DP Audio Sink", 
+    "0000111E": "Handsfree", "00001108": "Headset", "0000110D": "Advanced Audio", 
+    "0000110E": "AV Remote Control", "00001112": "Headset AG", 
+    "0000111F": "Handsfree AG", "00001124": "Apple HID", "00001200": "Apple PnP",
+    "3082": "Flipper Zero RPC",
+    "00001105": "OBEX Object Push",
+    "0000110C": "A/V Remote Target", 
+    "00001115": "PAN Network User",
+    "00001116": "Network Access Point (Hotspot)",
+    "0000112F": "Phonebook Access",
+    "00001132": "Message Access (SMS)",
+    "00001200": "PnP Information (Hardware ID Leak)"
+}
+
+# Appearance ID Decoder
+APPEARANCE_DICT = {
+    64: "Phone", 128: "Computer", 192: "Watch", 256: "Clock",
+    320: "Display", 512: "Tag", 832: "Heart Rate Sensor", 896: "Blood Pressure",
+    960: "HID (Keyboard/Mouse)", 1088: "Barcode Scanner", 3136: "Audio Device",
+    3200: "Headphones", 3264: "Hearing Aid", 3328: "Speaker", 3392: "Portable Audio"
+}

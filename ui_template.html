@@ -1,0 +1,659 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SignalTactics (__HOST_LABEL__)</title>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <style>
+        :root { --bg: #0b0e14; --panel: #13171f; --accent: #ff003c; --text: #c9d1d9; --sub: #8b949e; --green: #5cd65c; --border: #242b38; --alert: #d60032; }
+        body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; display: flex; height: 100vh; width: 100vw; overflow: hidden; }
+        
+        .sidebar { width: 340px; background: var(--panel); padding: 20px; border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; z-index: 10; overflow-y: auto;}
+        .main { flex: 1; position: relative; display: flex; justify-content: center; align-items: center; background: radial-gradient(circle at center, #1b2129 0%, #0b0e14 100%); overflow: hidden; }
+        .right-panel { width: 600px; background: var(--panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }
+
+        .status-box { padding: 10px; border-radius: 6px; background: rgba(92, 214, 92, 0.1); border: 1px solid var(--green); color: var(--green); margin-bottom: 20px; font-weight: bold; font-size: 0.95rem; }
+        
+        .search-box, .cfg-select { width: 100%; padding: 10px; background: #0b0e14; border: 1px solid var(--border); border-radius: 6px; color: white; box-sizing: border-box; outline: none; font-size: 0.95rem; }
+        
+        .target-hud { background: rgba(255, 0, 60, 0.05); border: 2px solid var(--accent); padding: 15px; border-radius: 8px; text-align: center; margin-bottom: 15px; display: none; }
+        .target-hud h1 { margin: 5px 0; font-size: 2.2rem; letter-spacing: -1px; text-shadow: 0 0 10px rgba(255,0,60,0.5); }
+
+        button { width: 100%; padding: 10px; background: #21262d; color: white; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; font-size: 0.95rem; font-weight: bold; transition: 0.2s; }
+        button:hover { background: #30363d; }
+        button.hunt { background: var(--accent); border: none; margin-bottom: 8px; }
+        button.hunt:hover { background: #d60032; }
+        button.export { background: transparent; border: 1px solid var(--sub); color: var(--sub); font-size: 0.85rem; margin-top: auto; }
+
+        .table-wrap { flex: 1; overflow-y: auto; overflow-x: hidden; }
+        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        th { text-align: left; color: var(--sub); font-size: 0.85rem; padding: 12px 10px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--panel); text-transform: uppercase; z-index: 5; }
+        td { padding: 12px 10px; border-bottom: 1px solid #1a202a; vertical-align: middle; word-wrap: break-word; }
+        
+        tbody tr { cursor: pointer; transition: background 0.1s; }
+        tbody tr:hover { background: #242b38; }
+        .row-hovered { background: #1f2a3d !important; border-left: 3px solid #5cd65c; }
+        .row-targeted { background: rgba(255, 0, 60, 0.1) !important; border-left: 3px solid var(--accent); }
+        .row-dead { opacity: 0.35; filter: grayscale(100%); }
+        
+        @keyframes pulseAlert { 0% { background: rgba(214, 0, 50, 0.0); } 50% { background: rgba(214, 0, 50, 0.2); } 100% { background: rgba(214, 0, 50, 0.0); } }
+        .row-alert { animation: pulseAlert 1.5s infinite; border-left: 3px solid var(--alert); }
+        .alert-badge { background: var(--alert); color: white; padding: 2px 5px; border-radius: 4px; font-size: 0.65rem; font-weight: bold; margin-left: 6px; vertical-align: middle; }
+
+        .mac-label { font-family: monospace; color: var(--sub); font-size: 0.9rem; display: block; margin-top: 5px; }
+        .vel-pos { color: var(--green); font-weight: bold; } .vel-neg { color: var(--accent); font-weight: bold; }
+        .meta-tag { font-size: 0.8rem; margin-top: 5px; line-height: 1.4; word-break: break-all; font-family: monospace; background: rgba(255,255,255,0.05); padding: 3px 5px; border-radius: 4px; display: inline-block; margin-right: 5px;}
+        
+        #trend-container { background: #0b0e14; border-bottom: 1px solid var(--border); display: none; flex-direction: column; flex-shrink: 0; padding-bottom: 10px;}
+        #trend-box { height: 180px; width: 100%; }
+        .trend-stats { display: flex; justify-content: space-around; font-size: 0.85rem; color: var(--sub); padding: 0 20px; }
+        .trend-stats strong { color: white; font-size: 1.05rem; margin-left: 5px; }
+
+        #radar-ui { width: 100%; height: 100%; max-width: 95vh; max-height: 95vh; }
+
+        .legend { margin-top: 20px; margin-bottom: 20px; font-size: 0.8rem; color: var(--sub); display: grid; grid-template-columns: 1fr 1fr; gap: 12px 8px; }
+        .legend-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; transition: opacity 0.2s; }
+        .legend-item:hover { opacity: 0.8; }
+        .legend-item.dimmed { opacity: 0.25; filter: grayscale(100%); }
+        .legend-item.active { opacity: 1 !important; filter: none !important; font-weight: bold; }
+        .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <h2 style="margin: 0 0 15px 0; display: flex; align-items: center; gap: 10px; font-size: 1.25rem;">
+            📡 SignalTactics 
+            <span style="font-size: 0.75rem; background: var(--accent); padding: 2px 6px; border-radius: 4px; color:white;">__HOST_LABEL__</span>
+        </h2>
+        <div id="sys-status" class="status-box">SYNCING...</div>
+        
+        <div style="background: #0b0e14; padding: 12px; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 15px;">
+            <h3 style="margin: 0 0 10px 0; font-size: 0.8rem; color: var(--sub); text-transform: uppercase; letter-spacing: 1px;">⚙️ Engine Config</h3>
+
+            <label style="font-size: 0.75rem; color: var(--sub); display: block; margin-bottom: 5px;">HCI Engine</label>
+            <select id="cfg-engine" class="cfg-select" style="margin-bottom: 15px;">
+                <option value="LIVE">LIVE (Bleak D-Bus)</option>
+                <option value="GHOST">GHOST (Raw Bare-Metal HCI)</option>
+            </select>
+            
+            <label style="font-size: 0.75rem; color: var(--sub); display: block; margin-bottom: 5px;">HCI Adapters</label>
+            <input type="text" id="cfg-adapters" class="search-box" style="margin-bottom: 15px; padding: 8px; font-family: monospace; font-size: 0.9rem;" placeholder="e.g., hci0, hci1">
+
+            <label style="font-size: 0.75rem; color: var(--sub); display: block; margin-bottom: 5px;">Proximity Alert (<span id="cfg-thresh-val" style="color: white; font-weight: bold;">3.0</span>m)</label>
+            <input type="range" id="cfg-thresh" min="0.1" max="25" step="0.1" style="width: 100%; margin-bottom: 15px;">
+            
+            <button id="btn-apply-cfg" style="background: #1f6feb; border-color: #1f6feb; margin-bottom: 0;">APPLY</button>
+            <button id="btn-active-burst" style="background: #f0883e; border: none; margin-top: 10px; color: #0b0e14; font-weight: bold;">🔥 15s ACTIVE BURST</button>
+            <button id="btn-restart-bt" style="background: var(--alert); border: none; margin-top: 10px;">⚠️ RESTART BLUEZ</button>
+        </div>
+
+        <label style="color:var(--sub); font-size:0.85rem; display:flex; align-items:center; gap:8px; margin-bottom: 15px; cursor: pointer;">
+            <input type="checkbox" id="cfg-freeze" style="accent-color: var(--accent); transform: scale(1.2);"> ❄️ Freeze List Sorting
+        </label>
+
+        <select id="cfg-sort" class="cfg-select" style="margin-bottom: 10px;">
+            <option value="rssi">Sort By: Signal (RSSI)</option>
+            <option value="dist">Sort By: Distance</option>
+            <option value="name">Sort By: Identity / Name</option>
+        </select>
+
+        <input type="text" id="search" class="search-box" style="margin-bottom: 15px;" placeholder="🔍 Search Identity...">
+
+        <div class="target-hud" id="hud">
+            <div id="hud-name" style="color:var(--accent); font-weight:bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">LOCKED</div>
+            <h1 id="hud-dist">0.0m</h1>
+            <div id="hud-meta" style="font-size: 0.85rem; color: var(--sub)">RSSI: -- | VEL: -- | TX: --</div>
+            
+            <button id="btn-interrogate" style="background:#1f6feb; border:none; margin-top:10px; color:white; font-weight:bold;">⚡ DEEP INTERROGATE</button>
+            <div style="font-size:0.68rem; color:var(--sub); margin-top:6px; line-height:1.3;">Connects briefly to read public GATT info. Skips HID (keyboards/mice). Normally invisible to the target: no pairing prompt.</div>
+            <div id="hud-gatt" style="text-align:left; font-family:monospace; font-size:0.75rem; color:var(--green); margin-top:10px; max-height:150px; overflow-y:auto; display:none; background:rgba(0,0,0,0.5); padding:8px; border-radius:4px; border-left: 2px solid #1f6feb;"></div>
+        </div>
+
+        <button id="drop-target" class="hunt" style="display:none;">DROP LOCK</button>
+        
+        <div style="font-size:0.72rem; color:var(--sub); text-transform:uppercase; letter-spacing:1px; margin-top:15px; margin-bottom:-8px;">Filter by type (tap)</div>
+        <div class="legend" id="radar-legend">
+            <div class="legend-item" onclick="toggleFilter('apple')"><span class="dot" style="background:#00f2ff"></span> Apple</div>
+            <div class="legend-item" onclick="toggleFilter('android')"><span class="dot" style="background:#3fb950"></span> Android/Google</div>
+            <div class="legend-item" onclick="toggleFilter('samsung')"><span class="dot" style="background:#1f6feb"></span> Samsung</div>
+            <div class="legend-item" onclick="toggleFilter('tv')"><span class="dot" style="background:#f778ba"></span> TVs / STB</div>
+            <div class="legend-item" onclick="toggleFilter('microsoft')"><span class="dot" style="background:#9d68dc"></span> Microsoft/PC</div>
+            <div class="legend-item" onclick="toggleFilter('sony')"><span class="dot" style="background:#ff7b72"></span> Sony</div>
+            <div class="legend-item" onclick="toggleFilter('meta')"><span class="dot" style="background:#d2a8ff"></span> Meta/Quest VR</div>
+            <div class="legend-item" onclick="toggleFilter('audio')"><span class="dot" style="background:#f0883e"></span> Audio/Headsets</div>
+            <div class="legend-item" onclick="toggleFilter('known')"><span class="dot" style="background:#f2e05a"></span> Other Known</div>
+            <div class="legend-item" onclick="toggleFilter('private')"><span class="dot" style="background:#8b949e"></span> Private/Hidden</div>
+            <div class="legend-item" style="cursor: default;"><span class="dot" style="background:#ff003c; border: 1px solid white;"></span> Target Locked</div>
+        </div>
+        
+        <button onclick="exportData()" class="export">💾 EXPORT JSON STATE</button>
+        <input type="file" id="file-upload" accept=".json,.jsonl" style="display: none;">
+        <button onclick="document.getElementById('file-upload').click()" class="export" style="margin-top: 10px;">📂 LOAD / REPLAY CAPTURE</button>
+        <div style="margin-top:14px; font-size:0.68rem; color:var(--sub); line-height:1.5; border-top:1px solid var(--border); padding-top:12px;">
+            SignalTactics · © 2026 Kjetil Teigen Hansen (TeigenRF)<br>Licensed under GPL-3.0
+        </div>
+    </div>
+
+    <div class="main">
+        <div id="radar-ui"></div>
+    </div>
+
+    <div class="right-panel">
+        <div id="trend-container">
+            <div id="trend-box"></div>
+            <div class="trend-stats">
+                <div>Last: <strong id="stat-last">--</strong></div>
+                <div>Min: <strong id="stat-min">--</strong></div>
+                <div>Max: <strong id="stat-max">--</strong></div>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <colgroup>
+                    <col style="width: 58%;">
+                    <col style="width: 22%;">
+                    <col style="width: 20%;">
+                </colgroup>
+                <thead><tr><th>IDENTITY / MAC / TELEMETRY</th><th>RSSI</th><th>DIST</th></tr></thead>
+                <tbody id="device-table"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        let currentTarget = "NONE";
+        let hoveredMac = "NONE";
+        let searchQuery = "";
+        let globalData = [];
+        const HOST_LABEL = "__HOST_LABEL__";
+        let activeFilter = null;
+        
+        let configLoaded = false;
+        let alertThreshold = 3.0;
+        
+        // Sorting Caches to prevent "Jumping" UI rows
+        let cachedSortOrder = [];
+        let lastSortTime = 0;
+        let currentSortMode = "rssi";
+        
+        // D-Bus Icon to Emoji Mapper
+        const iconMap = {
+            "ghost": "🥷",
+            "audio-headset": "🎧", "audio-headphones": "🎧", "audio-card": "🔊", 
+            "phone": "📱", "computer": "💻", "video-display": "📺", 
+            "wearable": "⌚", "input-keyboard": "⌨️", "input-mouse": "🖱️", 
+            "camera": "📷", "multimedia-player": "▶️", "network-wireless": "📶"
+        };
+        
+        const threshSlider = document.getElementById('cfg-thresh');
+        const threshVal = document.getElementById('cfg-thresh-val');
+        threshSlider.oninput = (e) => { threshVal.innerText = parseFloat(e.target.value).toFixed(1); };
+        
+        document.getElementById('cfg-sort').onchange = (e) => {
+            currentSortMode = e.target.value;
+            lastSortTime = 0; // Force immediate re-sort
+            updateUI();
+        };
+
+        document.getElementById('btn-apply-cfg').onclick = async () => {
+            const btn = document.getElementById('btn-apply-cfg');
+            btn.innerText = "APPLYING..."; 
+            
+            await fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ 
+                    adapters: document.getElementById('cfg-adapters').value, 
+                    threshold: parseFloat(threshSlider.value),
+                    engine: document.getElementById('cfg-engine').value
+                })
+            });
+            
+            alertThreshold = parseFloat(threshSlider.value);
+            updateUI();
+            setTimeout(() => { btn.innerText = "APPLY"; }, 1000);
+        };
+
+        document.getElementById('btn-restart-bt').onclick = async () => {
+            if(!confirm("Are you sure? This will momentarily blind the radar while the Bluetooth daemon resets.")) return;
+            
+            const btn = document.getElementById('btn-restart-bt');
+            const originalText = btn.innerText;
+            btn.innerText = "RESTARTING..."; btn.style.opacity = "0.7";
+            
+            await fetch('/api/restart_bt', { method: 'POST' });
+            
+            setTimeout(() => { btn.innerText = originalText; btn.style.opacity = "1"; }, 4000);
+        };
+
+        document.getElementById('btn-active-burst').onclick = async () => {
+            const btn = document.getElementById('btn-active-burst');
+            if (btn.disabled) return;
+            
+            btn.disabled = true;
+            let timeLeft = 15;
+            btn.innerText = `🔥 BURSTING... (${timeLeft}s)`;
+            btn.style.opacity = "0.7";
+            
+            await fetch('/api/active_burst', { method: 'POST' });
+            
+            const timer = setInterval(() => {
+                timeLeft--;
+                if (timeLeft > 0) {
+                    btn.innerText = `🔥 BURSTING... (${timeLeft}s)`;
+                } else {
+                    clearInterval(timer);
+                    btn.disabled = false;
+                    btn.innerText = "🔥 15s ACTIVE BURST";
+                    btn.style.opacity = "1";
+                }
+            }, 1000);
+        };
+        
+        document.getElementById('search').oninput = (e) => { 
+            searchQuery = e.target.value.toLowerCase(); 
+            lastSortTime = 0; 
+            updateUI(); 
+        }
+        document.getElementById('drop-target').onclick = () => { currentTarget = "NONE"; updateUI(); }
+
+        function getAngle(m) {
+            let h = 0; for(let i = 0; i < m.length; i++) h = m.charCodeAt(i) + ((h << 5) - h);
+            return Math.abs(h) % 360;
+        }
+
+        function getDeviceType(dv) {
+            const combo = `${dv.vendor} ${dv.name} ${dv.mfg}`.toLowerCase();
+            
+            // 1. Check specific form-factors first so they don't get swallowed by general brands
+            if(combo.includes('zound') || combo.includes('marshall') || combo.includes('jabra') || combo.includes('audio') || combo.includes('headset') || combo.includes('sound') || combo.includes('wh-')) return 'audio';
+            if(combo.includes('meta') || combo.includes('oculus') || combo.includes('quest')) return 'meta';
+            if(combo.includes('tv') || combo.includes('webos') || combo.includes('set-top') || combo.includes('stb') || combo.includes('vantiva') || combo.includes('altibox') || combo.includes('bravia') || combo.includes('smartthings') || (dv.intel && dv.intel.join(' ').includes('📺'))) return 'tv';
+            
+            // 2. Check general tech brands next
+            if(combo.includes('apple')) return 'apple';
+            if(combo.includes('google') || combo.includes('android')) return 'android';
+            if(combo.includes('samsung')) return 'samsung';
+            if(combo.includes('microsoft') || combo.includes('windows')) return 'microsoft';
+            if(combo.includes('sony')) return 'sony';
+            
+            // 3. Fallbacks
+            if(dv.vendor.toLowerCase().includes('private') || dv.vendor.toLowerCase().includes('unknown')) return 'private';
+            return 'known';
+        }
+
+        function getGroupColor(dv) {
+            const t = getDeviceType(dv);
+            if(t === 'apple') return '#00f2ff';
+            if(t === 'android') return '#3fb950';
+            if(t === 'samsung') return '#1f6feb';
+            if(t === 'microsoft') return '#9d68dc';
+            if(t === 'sony') return '#ff7b72';
+            if(t === 'meta') return '#d2a8ff';
+            if(t === 'tv') return '#f778ba';
+            if(t === 'audio') return '#f0883e';
+            if(t === 'private') return '#8b949e';
+            return '#f2e05a';
+        }
+
+        function toggleFilter(filterType) {
+            // Toggle off if clicking the currently active filter
+            activeFilter = (activeFilter === filterType) ? null : filterType;
+            
+            // Dim inactive legend items
+            document.querySelectorAll('#radar-legend .legend-item').forEach(item => {
+                if (!item.hasAttribute('onclick')) return; // Skip "Target Locked"
+                if (activeFilter === null) {
+                    item.classList.remove('dimmed'); item.classList.remove('active');
+                } else {
+                    const match = item.getAttribute('onclick').includes("'" + activeFilter + "'");
+                    item.classList.toggle('dimmed', !match);
+                    item.classList.toggle('active', match);
+                }
+            });
+            
+            lastSortTime = 0; // Force immediate resort
+            updateUI();
+        }
+
+        async function exportData() {
+            try {
+                const r = await fetch('/api/export');
+                if (!r.ok) throw new Error('Network response was not ok');
+                const d = await r.json();
+                const blob = new Blob([JSON.stringify(d, null, 2)], {type: 'application/json'});
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a'); a.href = url; a.download = `SignalTactics_${HOST_LABEL.replace(/ /g,'')}_State_${Date.now()}.json`; a.click();
+            } catch (err) {
+                console.error("JSON Export Failed: ", err);
+                alert("JSON Export failed. See browser console for details.");
+            }
+        }
+
+        Plotly.newPlot('radar-ui', [{
+            type: 'scatterpolar', mode: 'lines', r: [20, 20, 20, 20], theta: [0, 90, 180, 270], line: {color: 'transparent'}, hoverinfo: 'none', showlegend: false
+        }], {
+            polar: { bgcolor: 'transparent', radialaxis: { range: [0, 20], gridcolor: '#242b38', color: '#8b949e', ticksuffix: 'm', nticks: 5, angle: 45 }, angularaxis: { gridcolor: '#242b38', color: '#8b949e', rotation: 90, direction: "clockwise" }},
+            margin: {t:30, b:30, l:30, r:30}, paper_bgcolor: 'transparent', showlegend: false
+        });
+
+        document.getElementById('radar-ui').on('plotly_click', function(data){
+            if(data.points.length > 0 && data.points[0].customdata) {
+                currentTarget = data.points[0].customdata; updateUI();
+            }
+        });
+
+        const tbody = document.getElementById('device-table');
+        tbody.addEventListener('click', (e) => {
+            const tr = e.target.closest('tr');
+            if(tr && tr.dataset.mac) { currentTarget = tr.dataset.mac; updateUI(); }
+        });
+        tbody.addEventListener('mouseover', (e) => {
+            const tr = e.target.closest('tr');
+            const mac = tr ? tr.dataset.mac : 'NONE';
+            if(hoveredMac !== mac && tr) { hoveredMac = mac; updateRadar(); }
+        });
+        tbody.addEventListener('mouseleave', (e) => { hoveredMac = 'NONE'; updateRadar(); });
+
+        document.getElementById('file-upload').addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const text = await file.text();
+            
+            document.getElementById('sys-status').innerText = "LOADING REPLAY...";
+            
+            await fetch('/api/import', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ filename: file.name, data: text })
+            });
+        });
+
+ function getFilteredDevs() {
+            let devs = [...globalData];
+            
+            if (activeFilter) {
+                devs = devs.filter(dv => getDeviceType(dv) === activeFilter);
+            }
+
+            if(searchQuery) {
+                // 1. Clean the input: replace commas with spaces, and split into individual words
+                const searchTerms = searchQuery.replace(/,/g, ' ').split(/\\s+/).filter(w => w.length > 0);
+                
+                devs = devs.filter(x => {
+                    // 2. Smash all the device's data into one giant lowercase text block
+                    const deviceDataString = [
+                        x.mac, 
+                        x.name, 
+                        x.vendor, 
+                        x.mfg, 
+                        x.svc_data, 
+                        (x.intel ? x.intel.join(" ") : "")
+                    ].join(" ").toLowerCase();
+                    
+                    // 3. Keep the device ONLY if *every* search term is found somewhere in its data
+                    return searchTerms.every(term => deviceDataString.includes(term));
+                });
+            }
+            
+            const now = Date.now();
+            const isFrozen = document.getElementById('cfg-freeze') ? document.getElementById('cfg-freeze').checked : false;
+
+            // ANTI-JUMPING SORT ALGORITHM (Updates every 3 seconds)
+            if (isFrozen) {
+                devs.sort((a,b) => {
+                    if (a.mac === currentTarget) return -1; 
+                    if (b.mac === currentTarget) return 1;
+                    
+                    let idxA = cachedSortOrder.indexOf(a.mac);
+                    let idxB = cachedSortOrder.indexOf(b.mac);
+                    if(idxA === -1) idxA = 9999;
+                    if(idxB === -1) idxB = 9999;
+                    return idxA - idxB;
+                });
+            } else if (now - lastSortTime > 3000 || searchQuery.length > 0 || currentSortMode === "name") {
+                devs.sort((a,b) => {
+                    if (a.mac === currentTarget) return -1; 
+                    if (b.mac === currentTarget) return 1;  
+
+                    // 1. DROP DEAD DEVICES TO THE BOTTOM (>120 seconds)
+                    const isDeadA = (now / 1000 - a.lastSeen) > 120;
+                    const isDeadB = (now / 1000 - b.lastSeen) > 120;
+                    if (isDeadA !== isDeadB) return isDeadA ? 1 : -1;
+                    
+                    // 2. NORMAL SORTING FOR ACTIVE DEVICES
+                    if (currentSortMode === "rssi") return b.rssi - a.rssi;
+                    if (currentSortMode === "dist") return a.distance - b.distance;
+                    if (currentSortMode === "name") return a.name.localeCompare(b.name);
+                    return 0;
+                });
+                
+                if (searchQuery.length === 0) {
+                    cachedSortOrder = devs.map(d => d.mac);
+                    lastSortTime = now;
+                }
+            } else {
+                devs.sort((a,b) => {
+                    // Keep dead devices at the bottom even during UI cache ticks
+                    const isDeadA = (now / 1000 - a.lastSeen) > 60;
+                    const isDeadB = (now / 1000 - b.lastSeen) > 60;
+                    if (isDeadA !== isDeadB) return isDeadA ? 1 : -1;
+
+                    let idxA = cachedSortOrder.indexOf(a.mac);
+                    let idxB = cachedSortOrder.indexOf(b.mac);
+                    if(idxA === -1) idxA = 9999;
+                    if(idxB === -1) idxB = 9999;
+                    if(idxA === idxB) return b.rssi - a.rssi;
+                    return idxA - idxB;
+                });
+            }
+            
+            return devs;
+        }
+
+        function updateTable() {
+            let devs = getFilteredDevs();
+            let h = '';
+            devs.forEach(dv => {
+                const isT = dv.mac === currentTarget;
+                const isAlert = dv.distance <= alertThreshold;
+                
+                const age = (Date.now() / 1000) - dv.lastSeen;
+                const isDead = age > 120; 
+                
+                let rowClass = isT ? 'row-targeted' : '';
+                if(isAlert && !isT) rowClass += ' row-alert';
+                if(isDead && !isT) rowClass += ' row-dead';
+                
+                const vClass = dv.velocity > 0 ? 'vel-pos' : 'vel-neg';
+                
+                // Deep Kernel Telemetry UI Assembly
+                let typeColor = dv.addr_type === 'public' ? 'color:#ff7b72;' : 'color:#d2a8ff;';
+                let typeTag = dv.addr_type !== "N/A" ? `<div class="meta-tag" style="${typeColor}">[MAC] ${dv.addr_type.toUpperCase()}</div>` : '';
+                let irkTag = dv.resolved ? `<div class="meta-tag" style="color:#ff003c; border: 1px solid #ff003c;">[IRK] TRUE IDENTITY RESOLVED</div>` : '';
+                
+                let aliasTag = dv.alias && dv.alias !== dv.name ? `<div class="meta-tag" style="color:#d2a8ff;">[ALIAS] ${dv.alias}</div>` : '';
+                let classTag = dv.ble_class ? `<div class="meta-tag" style="color:#8b949e;">[CLASS: ${dv.ble_class}]</div>` : '';
+                
+                let dispIcon = iconMap[dv.icon] || dv.icon;
+                let iconTag = dv.icon ? `<div class="meta-tag" style="color:#e6edf3; font-size:1rem; border:none; padding:0;">${dispIcon}</div>` : '';
+                
+                let appTag = dv.appearance ? `<div class="meta-tag" style="color:#8b949e;">[APP: ${dv.appearance}]</div>` : '';
+                let uuidTag = dv.uuid_names ? `<div class="meta-tag" style="color:#f0883e;">[UUIDs] ${dv.uuid_names}</div>` : '';
+                let mfgTag = dv.mfg ? `<div class="meta-tag" style="color:#e6edf3;">[MFG] ${dv.mfg}</div>` : '';
+                let svcTag = dv.services > 0 ? `<div class="meta-tag" style="color:#1f6feb;">[SVC] ${dv.services} UUIDs</div>` : '';
+                let svcDataTag = dv.svc_data ? `<div class="meta-tag" style="color:#a5d6ff;">[SVC DATA] ${dv.svc_data}</div>` : '';
+                let txTag = dv.tx !== "N/A" ? `<div class="meta-tag" style="color:#5cd65c;">[TX POWER] ${dv.tx} dBm</div>` : '';
+                
+                let pairedTag = dv.paired ? `<div class="meta-tag" style="color:#ff7b72;">[PAIRED]</div>` : '';
+                let connTag = dv.connected ? `<div class="meta-tag" style="color:#5cd65c;">[CONNECTED]</div>` : '';
+                let trustTag = dv.trusted ? `<div class="meta-tag" style="color:#f2e05a;">[TRUSTED]</div>` : '';
+                let modTag = dv.modalias ? `<div class="meta-tag" style="color:#8b949e;">[MOD: ${dv.modalias}]</div>` : '';
+                let legTag = dv.legacy ? `<div class="meta-tag" style="color:#ff7b72;">[LEGACY PAIRING]</div>` : '';
+                let blockTag = dv.blocked ? `<div class="meta-tag" style="color:#ff003c; border: 1px solid #ff003c;">[BLOCKED]</div>` : '';
+                let svcResTag = dv.svc_resolved ? `<div class="meta-tag" style="color:#5cd65c;">[SVC RESOLVED]</div>` : '';
+                
+let alertTag = isAlert ? `<span class="alert-badge">PROXIMITY</span>` : '';
+
+                let intelHTML = '';
+                if (dv.intel && dv.intel.length > 0) {
+                    dv.intel.forEach(tag => {
+                        intelHTML += `<div class="meta-tag" style="background:var(--accent); color:white; font-weight:bold; border:1px solid white; box-shadow: 0 0 8px rgba(255,0,60,0.6);">🚨 ${tag}</div>`;
+                    });
+                }
+
+                h += `<tr class="${rowClass}" data-mac="${dv.mac}">
+                    <td>
+                        <b style="color:white; font-size:1.15rem;">${iconTag} ${dv.name}</b> ${alertTag}
+                        <span class="mac-label">${dv.mac}</span>
+                        <small style="color:var(--sub); display:block; margin-bottom: 8px; font-size:0.9rem;">${dv.vendor}</small>
+                        
+                        ${intelHTML}
+                        
+                        ${typeTag} ${irkTag} ${aliasTag} ${appTag} ${classTag} ${uuidTag} ${mfgTag} ${svcTag} ${svcDataTag} ${txTag} ${pairedTag} ${connTag} ${trustTag} ${modTag} ${legTag} ${blockTag} ${svcResTag}
+                    </td>
+                    <td>
+                        <span style="font-family:monospace; font-weight:bold; font-size:1.25rem;">${dv.rssi}</span><br>
+                        <small class="${vClass}" style="font-size:1rem;">${dv.velocity > 0 ? '▲' : '▼'} ${Math.abs(dv.velocity)}</small>
+                    </td>
+                    <td><b style="font-size:1.25rem; color:${isAlert ? 'var(--alert)' : 'white'};">${dv.distance}m</b></td>
+                </tr>`;
+            });
+            tbody.innerHTML = h;
+        }
+
+        function updateHUD() {
+            const tNode = document.getElementById('trend-container');
+            const hNode = document.getElementById('hud');
+            
+            if(currentTarget !== "NONE") {
+                const t = globalData.find(x => x.mac === currentTarget);
+                if(t) {
+                    hNode.style.display = 'block'; tNode.style.display = 'flex';
+                    document.getElementById('drop-target').style.display = 'block';
+                    document.getElementById('hud-name').innerText = t.name;
+                    document.getElementById('hud-dist').innerText = t.distance + "m";
+                    document.getElementById('hud-meta').innerText = `${t.mac} | RSSI: ${t.rssi} | VEL: ${t.velocity}`;
+                    
+                    // --- NEW INTERROGATION UI LOGIC ---
+                    const gattBox = document.getElementById('hud-gatt');
+                    if (t.gatt_data && t.gatt_data.length > 0) {
+                        gattBox.style.display = 'block';
+                        gattBox.innerHTML = t.gatt_data.join("<br>");
+                    } else {
+                        gattBox.style.display = 'none';
+                    }
+
+                    const btnInt = document.getElementById('btn-interrogate');
+                    btnInt.onclick = async () => {
+                        btnInt.innerText = "⚡ CONNECTING...";
+                        await fetch('/api/interrogate', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({mac: t.mac})
+                        });
+                        setTimeout(() => { btnInt.innerText = "⚡ DEEP INTERROGATE"; }, 4000);
+                    };
+                    // -----------------------------------
+
+                    const times = t.history.map(x => new Date(x.t));
+                    const rssis = t.history.map(x => x.r);
+                    
+                    const minRssi = Math.min(...rssis);
+                    const maxRssi = Math.max(...rssis);
+                    
+                    document.getElementById('stat-min').innerText = minRssi + " dBm";
+                    document.getElementById('stat-max').innerText = maxRssi + " dBm";
+                    document.getElementById('stat-last').innerText = rssis[rssis.length - 1] + " dBm";
+
+                    Plotly.react('trend-box', [{ x: times, y: rssis, type: 'scatter', mode: 'lines', line: {color: '#5cd65c', width: 2, shape: 'spline'} }], 
+                    { 
+                        margin: {t: 10, b: 25, l: 35, r: 15}, 
+                        paper_bgcolor: 'transparent', 
+                        plot_bgcolor: 'transparent', 
+                        font: {color: '#8b949e', size: 10}, 
+                        yaxis: {gridcolor: '#1a202a', zeroline: false, range: [minRssi - 2, maxRssi + 2]} 
+                    }, {displayModeBar: false});
+                } else { hNode.style.display = 'none'; tNode.style.display = 'none'; }
+            } else { hNode.style.display = 'none'; tNode.style.display = 'none'; document.getElementById('drop-target').style.display = 'none'; }
+        }
+
+        function updateRadar() {
+            let devs = getFilteredDevs();
+            const maxDist = devs.length ? Math.max(...devs.map(x=>x.distance)) : 0;
+            let maxR = Math.max(20, Math.min(60, maxDist + 5));
+            
+            // PERMANENT GHOST TRACE: Forces Plotly to maintain polar circle even if search is empty
+            let traces = [{ 
+                type: 'scatterpolar', mode: 'lines', r: [maxR, maxR, maxR, maxR, maxR], theta: [0, 90, 180, 270, 360], 
+                line: { color: 'transparent' }, hoverinfo: 'none', showlegend: false 
+            }];
+            
+            devs.forEach(dv => {
+                const isT = dv.mac === currentTarget;
+                const isH = dv.mac === hoveredMac && !isT;
+                const isAlert = dv.distance <= alertThreshold;
+                const ageRatio = Math.max(0.1, 1 - (Date.now() / 1000 - dv.lastSeen)/30);
+                
+                let size = 12; let opacity = ageRatio; let color = getGroupColor(dv); let outline = { color: 'transparent', width: 0 };
+                
+                if (isT) { size = 28; opacity = 1.0; color = '#ff003c'; outline = { color: 'white', width: 2 }; } 
+                else if (isH) { size = 20; opacity = 1.0; outline = { color: '#5cd65c', width: 2 }; } 
+                else if (currentTarget !== "NONE") { opacity = 0.15; }
+
+                if (isAlert && !isT && !isH) { outline = { color: '#d60032', width: 2 }; opacity = 1.0; }
+
+                traces.push({
+                    type: 'scatterpolar', mode: 'markers', r: [dv.distance], theta: [getAngle(dv.mac)], customdata: [dv.mac], 
+                    marker: { size: size, symbol: isT ? 'diamond' : 'circle', color: color, opacity: opacity, line: outline },
+                    name: dv.name,
+                    hovertemplate: `<b>${dv.name}</b><br>${dv.vendor}<br>${dv.mac}<br>RSSI: ${dv.rssi} dBm<br>Dist: ${dv.distance}m<extra></extra>`
+                });
+            });
+
+            Plotly.react('radar-ui', traces, {
+                polar: { bgcolor: 'transparent', radialaxis: { range: [0, maxR], gridcolor: '#242b38', color: '#8b949e', ticksuffix: 'm', nticks: 5, angle: 45 }, angularaxis: { gridcolor: '#242b38', color: '#8b949e', rotation: 90, direction: "clockwise", tickmode: 'array', tickvals: [0, 90, 180, 270], ticktext: ['N', 'E', 'S', 'W'] } },
+                margin: {t:30, b:30, l:30, r:30}, paper_bgcolor: 'transparent', showlegend: false, hoverlabel: { bgcolor: '#161b22', bordercolor: '#30363d', font: {color: 'white'} }
+            }, {displayModeBar: false, responsive: true});
+        }
+
+        function updateUI() { updateTable(); updateHUD(); updateRadar(); }
+
+        async function fetchLoop() {
+            try {
+                const r = await fetch('/api/data');
+                const d = await r.json();
+                
+                document.getElementById('sys-status').innerText = d.status;
+
+                // --- ADDED: Make APPLY button morph during Replay ---
+                const btn = document.getElementById('btn-apply-cfg');
+                if (d.status.includes("REPLAYING")) {
+                    btn.innerText = "▶️ RESUME LIVE SCAN";
+                    btn.style.background = "#5cd65c";
+                    btn.style.color = "#0b0e14";
+                } else if (btn.innerText.includes("RESUME")) {
+                    btn.innerText = "APPLY";
+                    btn.style.background = "#1f6feb";
+                    btn.style.color = "white";
+                }
+                // ----------------------------------------------------
+
+                if(!configLoaded) {
+                    document.getElementById('cfg-adapters').value = d.config.adapters;
+                    document.getElementById('cfg-thresh').value = d.config.alertThreshold;
+                    // document.getElementById('cfg-active-scan').checked = d.config.activeScan;
+                    document.getElementById('cfg-thresh-val').innerText = parseFloat(d.config.alertThreshold).toFixed(1);
+                    document.getElementById('cfg-engine').value = d.config.engine;
+                    alertThreshold = d.config.alertThreshold;
+                    configLoaded = true;
+                }
+                globalData = Object.values(d.devices);
+                updateUI();
+            } catch(e) { console.error(e); }
+        }
+        setInterval(fetchLoop, 1000);
+    </script>
+</body>
+</html>
