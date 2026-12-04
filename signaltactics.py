@@ -623,7 +623,7 @@ def master_telemetry_callback(device, adv):
     smooth_rssi = dev["kf"].update(rssi)
     dev["velocity"] = round(smooth_rssi - dev.get("rssi", rssi), 2)
     dev["rssi"] = round(smooth_rssi, 1)
-    dev["distance"] = calc_dist(smooth_rssi)
+    dev["distance"] = calc_dist(smooth_rssi, tx_power)
     dev["last_seen"] = time.time()
     
     # --- DYNAMIC IDENTITY CLIMBING LOGIC ---
@@ -674,7 +674,7 @@ def master_telemetry_callback(device, adv):
     
     dev["velocity"] = round(smooth_rssi - old_rssi, 2)
     dev["rssi"] = round(smooth_rssi, 1)
-    dev["distance"] = calc_dist(smooth_rssi)
+    dev["distance"] = calc_dist(smooth_rssi, tx_power)
     dev["last_seen"] = time.time()
     
     # --- Behaviour decoding: emit events when a device changes state ---

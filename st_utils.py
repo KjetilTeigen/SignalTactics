@@ -21,8 +21,21 @@ class KalmanFilter:
         return self.x
 
 
-def calc_dist(rssi):
-    return round(10**((TX_POWER_1M - rssi) / (10 * PATH_LOSS_EXP)), 2)
+def calc_dist(rssi, tx_power=None):
+    # RSSI-to-distance is approximate and depends on the transmitter's power.
+    # When a device advertises its TX power, use it to adjust the 1 m reference,
+    # so a low-power beacon (e.g. a TV in deep standby) is not shown as far
+    # farther than it really is. The ~41 dB offset approximates free-space path
+    # loss at 1 m for 2.4 GHz.
+    ref = TX_POWER_1M
+    try:
+        if tx_power is not None:
+            tx = int(tx_power)
+            if -100 <= tx <= 20:
+                ref = tx - 41
+    except (ValueError, TypeError):
+        pass
+    return round(10 ** ((ref - rssi) / (10 * PATH_LOSS_EXP)), 2)
 
 
 def parse_uuids(uuid_list):

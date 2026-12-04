@@ -6,6 +6,8 @@
 
 **A community radar for the devices around you.**
 
+![SignalTactics radar running on macOS](docs/screenshot.png)
+
 </div>
 
 ---
@@ -28,7 +30,7 @@ The scanner is still a bit crude and under active development, but it already wo
 
 ## ✨ What it does
 
-- **Live web radar.** A browser dashboard (`http://localhost:8080`) that plots devices by signal strength, with distance estimates smoothed by a Kalman filter.
+- **Live web radar.** A browser dashboard (`http://localhost:8080`) that plots devices by signal strength, with Kalman-smoothed, auto-scaling distance rings and zoom controls. (Distance from RSSI is approximate: it depends on each device's transmit power, so a low-power beacon like a TV in deep standby reads as farther than it really is.)
 - **Two scan engines:**
   - **LIVE** - standard active/passive scanning (works on Windows, macOS and Linux via [Bleak](https://github.com/hbldh/bleak)).
   - **GHOST** - raw, bare-metal passive HCI sniffing on Linux (nothing is transmitted; you are a pure receiver). Great for a WLAN Pi.
@@ -66,8 +68,8 @@ The scanner is still a bit crude and under active development, but it already wo
 
 ```bash
 # 1. Clone
-git clone <your-repo-url> signaltactics
-cd signaltactics
+git clone https://github.com/KjetilTeigen/SignalTactics.git
+cd SignalTactics
 
 # 2. (Recommended) virtual environment
 python3 -m venv .venv
@@ -102,8 +104,8 @@ python ble_interrogator.py        # pick a target and deep-interrogate it
 
 A Bluetooth device gives away information two ways, and SignalTactics reads both:
 
-1. **Passively, in its advertisements.** Manufacturers stuff a "company ID" and a blob of bytes into every broadcast. Those bytes encode state: an LG TV's power mode, an Apple device's current activity, a controller's pairing beacon. The passive decoders (`BT_TVs.py`, `BT_Apple.py`, `BT_Gaming.py`) translate them.
-2. **Actively, over GATT.** If you connect, many devices expose standard characteristics: battery level, model number, firmware revision, temperature, heart rate. `BT_GATT.py` decodes those.
+1. **Passively, in its advertisements.** Manufacturers stuff a "company ID" and a blob of bytes into every broadcast. Those bytes encode state: an LG TV's power mode, an Apple device's current activity, a controller's pairing beacon. The built-in detection plus the drop-in decoders in `decoders/community.py` translate them.
+2. **Actively, over GATT.** If you connect (Deep Interrogate), many devices expose standard characteristics: battery level, model number, firmware revision, temperature, heart rate. `decoders/BT_GATT.py` decodes those. The Interrogator is the main tool for reverse-engineering a new device: read its GATT, diff its advertisements, then turn what you learn into a decoder.
 
 See [`docs/DEVICE_SIGNATURES.md`](docs/DEVICE_SIGNATURES.md) for worked examples of real devices we've already reverse-engineered.
 
@@ -124,11 +126,11 @@ Adding a decoder is now drop-in: write a small function in `decoders/community.p
 This project is free and open under the AGPL-3.0 for one reason: so the decoder
 library grows for everyone. The deal is simple and, under the license, binding:
 
-- **Use it, fork it, build on it, sell a product with it.** All fine.
-- **But if you ship it, improve it, or host it as a service, give the
-  improvements back** under the same AGPL-3.0 license. Hosting a modified version
-  counts, that is what AGPL adds over plain GPL. Your decoder helps the next
-  person find their cat, and theirs helps you.
+- **Use it, fork it, build on it, learn from it.** All encouraged.
+- **Anything you ship or host must stay open** under the same AGPL-3.0, source
+  included. Hosting a modified version counts, that is what AGPL adds over plain
+  GPL. Nobody gets to close it up and sell it as their own. Your decoder helps
+  the next person find their cat, and theirs helps you.
 - **Don't take the decoder library, close it up, and disappear.** That breaks the
   license and, honestly, the spirit of the thing.
 - **Credit the project** if you reuse meaningful parts of it.
@@ -157,8 +159,11 @@ This project is for curiosity, home automation, device inventory and learning ho
 - [ ] Shake out and document the WLAN Pi deployment path
 - [ ] Grow the decoder library with community captures (see `docs/DECODER_SOURCES.md`)
 - [ ] Support the BTHome open sensor standard in one decoder
-- [ ] A "bip bip" proximity finder (audible beep as you get closer to a locked target)
-- [ ] Save and reload surveys; a prettier radar
+- [x] A "bip bip" proximity finder (audible beep as you get closer to a locked target)
+- [x] Auto-scaling radar with zoom controls
+- [x] Live event feed (state changes like a TV going on/off, and proximity hits)
+- [ ] Save and reload surveys
+- [ ] Prettier radar: declutter overlapping blips
 - [ ] Optional MQTT / home-automation output ("TV left on" → notification)
 
 ## 👤 Authors & credits
@@ -173,12 +178,13 @@ Community contributors are credited in the git history and release notes.
 
 Released under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE).
 
-AGPL is chosen on purpose. SignalTactics is a web app, and plain GPL has a
-loophole: someone could run a modified version as a hosted service and never
-share their changes. AGPL closes that. In short: you're free to use, study,
-share, modify and even sell this software, but if you distribute it **or run a
-modified version as a network service**, you must release your source under the
-same AGPL-3.0. Keeping the decoder library open for everyone is the whole point.
+AGPL is chosen on purpose, to keep this open. It is the strongest common
+copyleft: anyone can read, use, fork and improve SignalTactics, but **nobody can
+take it, close the source, and ship it as a proprietary product or hosted
+service.** Any distributed or network-hosted derivative must stay open under the
+same AGPL-3.0 (plain GPL would leave a loophole for hosted services; AGPL closes
+it). Selling an open AGPL version is allowed; selling a closed one is not.
+Keeping the decoder library open for everyone is the whole point.
 
 Copyright (C) 2026 Kjetil Teigen Hansen (TeigenRF).
 
