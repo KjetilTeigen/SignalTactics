@@ -2,6 +2,8 @@
 
 Thank you for helping map the Bluetooth world. This project only works if the community pitches in, so contributions of every size are genuinely welcome, from "here is a weird device I found" all the way to a polished decoder module.
 
+**The deal (GPL-3.0):** use it, fork it, build on it, but give your improvements back under the same license. Don't take the decoder library, close it up and disappear. Your decoder helps the next person; theirs helps you. That shared library is the real project.
+
 There are three ways to help, in rough order of effort.
 
 ## 1. Submit a device capture (no coding needed)
@@ -42,12 +44,13 @@ Decoders live in `decoders/` and are deliberately small and modular. Each file h
 | `BT_Gaming.py` | Consoles and controllers (Sony, Meta) |
 | `BT_GATT.py` | Active GATT characteristics (battery, temperature, heart rate, device info) |
 
-### To add a passive decoder
+### To add a passive decoder (drop-in)
 
-1. Find (or create) the right category file in `decoders/`.
-2. Write a function that takes the advertisement fields and returns a result dict with `detected_type`, `intel_tags`, and optionally `icon` / `power_state`. Follow the shape of the existing functions.
-3. If you created a new category file, export its entry point in `decoders/__init__.py`.
-4. Wire the signature into the dispatch in `signaltactics.py` so the radar uses it.
+1. Open `decoders/community.py`.
+2. Write a small function tagged with `@passive_decoder(company_id="XXXX")`. It receives a `ctx` dict and mutates it in place (`ctx["detected_type"]`, `ctx["icon"]`, `ctx["ble_class"]`, and append to `ctx["intel"]`).
+3. That's it, the scanner picks it up automatically. No core changes needed.
+
+See [`docs/ADDING_DECODERS.md`](docs/ADDING_DECODERS.md) for the full field reference, and [`docs/DECODER_SOURCES.md`](docs/DECODER_SOURCES.md) for public projects and databases to learn from.
 
 ### To add a GATT characteristic decoder
 

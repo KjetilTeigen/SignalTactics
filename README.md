@@ -41,12 +41,16 @@ The scanner is still a bit crude and under active development, but it already wo
 
 | File | What it is |
 | :--- | :--- |
-| `signaltactics.py` | The main event: async web server, radar UI, LIVE/GHOST scanner and deep interrogator. |
+| `signaltactics.py` | The main event: async web server, LIVE/GHOST scanner and deep interrogator. |
+| `ui_template.html` | The radar web UI (edit this to change the look, no Python needed). |
+| `st_config.py` | Constants, config, manufacturer IDs and UUID tables. |
+| `st_vendor.py` | Vendor identification (IEEE OUI database + overrides). |
+| `st_utils.py` | Small pure helpers: RSSI smoothing, distance, UUID/class parsing. |
 | `ble_interrogator.py` | Standalone cross-platform GATT deep enumerator + live stream wiretapper. Exports a JSON profile per target. |
 | `raw_ble.py` | 12-second one-shot snapshot dumper (Classic + BLE). The quickest way to grab a raw capture. |
 | `hex_diff_analyzer.py` | Real-time byte-by-byte diff of a device's advertisements. Toggle a device ON/OFF and watch which bytes change. |
-| `decoders/` | The community decoder library. This is where the magic (and your contributions) live. |
-| `docs/` | Reverse-engineering notes and a guide to writing new decoders. |
+| `decoders/` | The decoder library. `registry.py` is the drop-in system, `community.py` is where new device decoders go, `BT_GATT.py` decodes active GATT reads. This is where the magic (and your contributions) live. |
+| `docs/` | Reverse-engineering notes, a guide to adding decoders, and public decoder sources. |
 
 ## 🖥️ Platform support
 
@@ -113,7 +117,24 @@ You can help even if you don't write code:
 - **Decoded something yourself?** Add a rule to the right file in `decoders/` and open a pull request.
 - **Tested a platform?** Tell us how it went.
 
-Full details, including a copy-paste AI prompt that helps generate decoders from a capture, are in [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/ADDING_DECODERS.md`](docs/ADDING_DECODERS.md).
+Adding a decoder is now drop-in: write a small function in `decoders/community.py`, tag it with `@passive_decoder`, done. Full details, a copy-paste AI prompt, and a list of public decoder sources to learn from are in [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/ADDING_DECODERS.md`](docs/ADDING_DECODERS.md) and [`docs/DECODER_SOURCES.md`](docs/DECODER_SOURCES.md).
+
+## 🔄 Please contribute back (don't just take it)
+
+This project is free and open under the GPL-3.0 for one reason: so the decoder
+library grows for everyone. The deal is simple and, under the license, binding:
+
+- **Use it, fork it, build on it, sell a product with it.** All fine.
+- **But if you improve it or ship it, give the improvements back** under the same
+  GPL-3.0 license. That is the whole point: your decoder helps the next person
+  find their cat, and theirs helps you.
+- **Don't take the decoder library, close it up, and disappear.** That breaks the
+  license and, honestly, the spirit of the thing.
+- **Credit the project** if you reuse meaningful parts of it.
+
+Decoded a device? Open a pull request. Every signature you add makes the radar
+smarter for the whole community. That shared library is the real project; the
+code is just the engine that runs it.
 
 ## ⚖️ Responsible use
 
@@ -128,10 +149,15 @@ This project is for curiosity, home automation, device inventory and learning ho
 
 ## 🗺️ Roadmap
 
+- [x] Split the monolith into modules (`st_config`, `st_vendor`, `st_utils`, `ui_template.html`)
+- [x] Drop-in decoder registry so new decoders are pluggable
+- [x] Auto-detect and show the host (macOS / Windows / WLAN Pi)
+- [x] Runs on macOS
 - [ ] Shake out and document the WLAN Pi deployment path
-- [ ] Verify macOS (Apple Silicon) end to end
-- [ ] Tidy `signaltactics.py` into smaller modules (it's one big file today)
-- [ ] Grow the decoder library with community captures
+- [ ] Grow the decoder library with community captures (see `docs/DECODER_SOURCES.md`)
+- [ ] Support the BTHome open sensor standard in one decoder
+- [ ] A "bip bip" proximity finder (audible beep as you get closer to a locked target)
+- [ ] Save and reload surveys; a prettier radar
 - [ ] Optional MQTT / home-automation output ("TV left on" → notification)
 
 ## 👤 Authors & credits
