@@ -1,0 +1,581 @@
+"""
+SignalTactics - passive device decoding.
+
+All device identification from a Bluetooth advertisement lives here (and in the
+drop-in community decoders it calls at the end). signaltactics.py handles the
+radio and the UI; this module turns a raw advertisement into a device identity:
+type, icon, class and intel tags.
+
+decode() takes the Bleak device + advertisement, the address, and the shared
+device store (used only for stateful debouncing, e.g. a TV that multiplexes its
+power-state beacons), and returns a dict of decoded fields.
+"""
+import time
+
+from st_config import MFG_DICT, COMMON_UUIDS, APPEARANCE_DICT
+from st_vendor import get_vendor
+from st_utils import parse_cod, parse_uuids
+from . import registry as decoder_registry
+
+
+def decode(device, adv, addr, shared_devices):
+    # 2. Extract best possible name for decoding logic
+    best_name = device.name or adv.local_name or ""
+    name_upper = best_name.upper()
+    
+    # 3. Get Kernel/D-Bus metadata (if available)
+    dbus_props = {}
+    if hasattr(device, 'details') and isinstance(device.details, dict):
+        dbus_props = device.details.get('props', device.details)
+    
+    # 4. Identity & Manufacturer Setup
+    addr_type = str(dbus_props.get("AddressType", "public"))
+    vendor_name = get_vendor(addr, addr_type)
+    detected_type = ""
+    intel_tags = []
+    mfg_parsed = []
+    
+    if adv.manufacturer_data:
+        try:
+            for k, v in adv.manufacturer_data.items():
+                comp_id = f"{k:04X}"
+                comp_name = MFG_DICT.get(comp_id, "")
+                hex_val = v.hex().upper()
+                
+                extra_tag = ""
+                
+                #META QUEST DECODER
+                if comp_id == "058E": 
+                    detected_type = "Meta / Oculus Quest"
+                    try:
+                        # Convert Hex to ASCII to get the Serial Number
+                        sn = bytes.fromhex(hex_val).decode('utf-8', errors='ignore').strip()
+                        if sn.isalnum() and len(sn) > 5:
+                            intel_tags.append(f"SN: {sn}")
+                    except: pass
+                    
+                #SAMSUNG TV DECODER (POWER STATE TRACKER)
+                elif comp_id == "0075": 
+                    if hex_val.startswith("4204"): 
+                        detected_type = "Samsung SmartTV"
+                        
+                        # Extract the embedded secondary MAC address
+                        if len(hex_val) >= 22:
+                            mac_embed = f"{hex_val[10:12]}:{hex_val[12:14]}:{hex_val[14:16]}:{hex_val[16:18]}:{hex_val[18:20]}:{hex_val[20:22]}"
+                            intel_tags.append(f"SEC-MAC: {mac_embed}")
+                            
+                        # TV Power State Extraction & Debouncing
+                        if len(hex_val) >= 8:
+                            state_byte = hex_val[6:8]
+                            current_time = time.time()
+                            
+                            # 1. If we see "20", the TV is definitely ON. Record the timestamp.
+                            if state_byte == "20": 
+                                shared_devices.setdefault(addr, {})['last_active'] = current_time
+                                intel_tags.append("STATUS: SCREEN ON / ACTIVE")
+                                extra_tag = " [ACTIVE]"
+                            
+                            # 2. If we see "01" (Art Mode/Standby)...
+                            elif state_byte == "01": 
+                                # Check if the TV was just recently "Active" (within the last 2 minutes)
+                                last_active = shared_devices.get(addr, {}).get('last_active', 0)
+                                
+                                if (current_time - last_active) < 120:
+                                    # It's multiplexing! Ignore the 01 and keep the Active tag.
+                                    intel_tags.append("STATUS: SCREEN ON / ACTIVE")
+                                    extra_tag = " [ACTIVE]"
+                                else:
+                                    # It's been 2+ minutes since a '20' pulse. It's truly in Standby.
+                                    if "FRAME" in name_upper:
+                                        intel_tags.append("STATUS: ART MODE / STANDBY")
+                                        extra_tag = " [ART MODE]"
+                                    else:
+                                        intel_tags.append("STATUS: STANDBY / SCREEN OFF")
+                                        extra_tag = " [STANDBY]"
+                                        
+                            # 3. Background Sync (usually happens when screen is off)
+                            elif state_byte == "80": 
+                                intel_tags.append("STATUS: IDLE / BACKGROUND")
+                                extra_tag = " [IDLE]"
+                                
+                            else:
+                                intel_tags.append(f"STATUS: UNKNOWN (0x{state_byte})")
+
+                #SOC RADIO (SAMSUNG DEEP SLEEP CATCHER)
+                elif comp_id in ["001D", "000F"]: # Qualcomm AND Broadcom
+                    if hex_val == "00014C":
+                        #TRUE ANTI-FLAP LOGIC
+                        current_intel = shared_devices.get(addr, {}).get("intel", [])
+                        is_active = any("ACTIVE" in t or "ART MODE" in t for t in current_intel)
+                        
+                        # If the TV recently told us it is ON or in Art Mode, DROP this packet entirely.
+                        if is_active:
+                            continue 
+                            
+                        if "TV" in name_upper or "FRAME" in name_upper or "SAMSUNG" in name_upper:
+                            detected_type = "Samsung SmartTV"
+                            intel_tags.append("STATUS: DEEP SLEEP (SOC OFF)")
+                            extra_tag = " [DEEP SLEEP]"
+                        else:
+                            detected_type = "SmartTV Radio (Deep Sleep)"
+                            intel_tags.append("STATUS: DEEP SLEEP (SOC OFF)")
+                            extra_tag = " [DEEP SLEEP]"
+
+                #LG TV DECODER
+                elif comp_id == "00C4": 
+                    detected_type = "LG Smart TV"
+                    # Extract the raw byte array (e.g., b'\x1f4\x15\x13\x17\xfd\x80')
+                    if len(v) >= 5:
+                        # Isolate the state signature (Indices 2, 3, and 4)
+                        state_signature = v[2:5].hex().upper()
+                        
+                        # Check for presence of A/V services to distinguish Standby modes
+                        has_av_services = len(adv.service_uuids) > 2 if adv.service_uuids else False
+                        
+                        if state_signature == "151317":
+                            intel_tags.append("POWER: ON")
+                            extra_tag = " [POWER: ON]"
+                        elif state_signature == "141216" and has_av_services:
+                            intel_tags.append("POWER: STANDBY (Ready)")
+                            extra_tag = " [POWER: STANDBY (Ready)]"
+                        elif state_signature == "141216" and not has_av_services:
+                            intel_tags.append("POWER: DEEP STANDBY")
+                            extra_tag = " [POWER: DEEP STANDBY]"
+                        else:
+                            extra_tag = f" [STATE: {state_signature}]"
+
+                #ANDROID TV (TELIA / ALTIBOX / GOOGLE CAST) DECODER
+                elif comp_id in ["00E0", "01A6"]:
+                    # Check if the name matches known Android TV hardware
+                    if any(keyword in name_upper for keyword in ["TV", "BOX", "ALTIBOX", "TELIA", "CHROMECAST"]):
+                        detected_type = "Android TV / Set-Top Box"
+                        icon = "video-display"
+                        intel_tags.append("STATUS: AWAKE / CAST READY")
+                        extra_tag = " [AWAKE]"
+                        # Note: When Android TV boxes sleep, they usually stop broadcasting this entirely.
+                
+                #APPLE DECODER (STRICT TX POWER & HARDWARE CLASS ID)
+                elif comp_id == "004C": 
+                    if hex_val.startswith("0215") and len(hex_val) >= 44: 
+                        detected_type = "iBeacon"
+                        
+                    # 0x09 = AirDrop
+                    elif hex_val.startswith("09"): 
+                        intel_tags.append("ACTIVE: AIRDROP")
+                        detected_type = "Apple AirDrop"
+                        
+                    # 0x0C = Handoff / Universal Clipboard
+                    # 0x0F = Wi-Fi Password Sharing / Nearby
+                    elif hex_val.startswith("0C") or hex_val.startswith("0F"):
+                        intel_tags.append("ACTIVE: HANDOFF / WI-FI SHARE")
+                        
+                        # v[0]=Type, v[1]=Length. The Device Class is in v[2] or v[3]
+                        if len(v) >= 4:
+                            class_candidates = [v[2], v[3]]
+                            
+                            if 0x02 in class_candidates:
+                                detected_type = "Apple iPhone"
+                                icon = "phone"
+                            elif 0x03 in class_candidates:
+                                detected_type = "Apple iPad"
+                                icon = "phone"
+                            elif 0x01 in class_candidates or 0x09 in class_candidates:
+                                detected_type = "Apple Mac"
+                                icon = "computer"
+                            else:
+                                detected_type = "Apple iOS/Mac Device"
+                        else:
+                            detected_type = "Apple iOS/Mac Device"
+
+                    # 0x10 = Generic Nearby Info & Watch Status
+                    elif hex_val.startswith("10"): 
+                        if hex_val.startswith("1005") and len(v) >= 4 and (v[2] & 0x20):
+                            current_tx = adv.tx_power
+                            if current_tx is None and isinstance(device.details, dict):
+                                current_tx = device.details.get('props', device.details).get("TxPower", "N/A")
+                            
+                            if current_tx == 0 or current_tx == "N/A":
+                                detected_type = "Apple Watch"
+                                icon = ""
+                                wrist_byte = v[3]
+                                if wrist_byte & 0x80:
+                                    intel_tags.append("STATUS: ON WRIST / UNLOCKED")
+                                    extra_tag = " [ACTIVE]"
+                                else:
+                                    intel_tags.append("STATUS: OFF WRIST / LOCKED")
+                                    extra_tag = " [STANDBY]"
+                            else:
+                                intel_tags.append("ACTIVE: DEVICE PROXY")
+                                detected_type = "Apple Device"
+                                
+                        elif hex_val.startswith("1002"):
+                            intel_tags.append("ACTIVE: AIRPODS/AUDIO")
+                            detected_type = "Apple AirPods/Audio"
+                        else:
+                            intel_tags.append("ACTIVE: NEARBY INFO")
+                            detected_type = "Apple Device"
+                            
+                    # 0x12 = Continuity Heartbeat / Device State (FindMy & AirTag Support)
+                    elif hex_val.startswith("12"): 
+                        # v[1] is the length. 0x19 (25 bytes) means it is an Offline FindMy Beacon
+                        if len(v) >= 2 and v[1] == 0x19:
+                            intel_tags.append("ACTIVE: FINDMY OFFLINE BEACON")
+                            detected_type = "Apple FindMy Device"
+                            icon = "network-wireless"  
+                        else:
+                            intel_tags.append("ACTIVE: CONTINUITY HEARTBEAT")
+                            
+                            # In type 0x12, byte 3 (v[3]) is the explicit Hardware Class ID
+                            if len(v) >= 4:
+                                device_class = v[3]
+                                if device_class == 0x02:
+                                    detected_type = "Apple iPhone"
+                                    icon = "phone"
+                                elif device_class == 0x03:
+                                    detected_type = "Apple iPad"
+                                    icon = "phone"
+                                elif device_class == 0x01 or device_class == 0x09:
+                                    detected_type = "Apple Mac"
+                                    icon = "computer"
+                                #THE AIRTAG FIX: Class 00 = Accessory (Safe/With Owner)
+                                elif device_class == 0x00:
+                                    detected_type = "Apple AirTag / Accessory"
+                                    icon = "network-wireless"
+                                    intel_tags.append("STATUS: WITH OWNER / SAFE")
+                                else:
+                                    detected_type = f"Apple Device (Class: {hex(device_class)})"
+                            else:
+                                detected_type = "Apple iOS/Mac Device"
+                    # --- APPLE FALLBACKS ---
+                    elif hex_val.startswith("16"): 
+                        intel_tags.append("ACTIVE: NEARBY ACTION"); detected_type = "Apple Nearby Device"
+                    elif hex_val.startswith("0F"): 
+                        intel_tags.append("ACTIVE: FINDMY NETWORK"); detected_type = "Apple FindMy Network"
+                    elif not detected_type: 
+                        detected_type = "Apple Device"
+
+
+
+                #ARUBA ENTERPRISE DECODER (100% VERIFIED)
+                elif comp_id == "011B": 
+                    detected_type = "Aruba Infrastructure"
+                    if hex_val.startswith("0A"):
+                        intel_tags.append("OS: ARUBAOS 10 (AOS10)")
+                        if len(hex_val) == 34:
+                            detected_type = "Aruba AP-735 (Wi-Fi 7)"
+                            intel_tags.append("HW: WI-FI 7 (700-SERIES)")
+                        if len(v) >= 17:
+                            suffix = v[15:17].decode('ascii', errors='ignore')
+                            if not suffix.isalnum(): suffix = v[15:17].hex().upper()
+                            intel_tags.append(f"AP-SUFFIX: {suffix}")
+                            
+                    elif hex_val.startswith("12"): 
+                        intel_tags.append("ACTIVE: NEARBY/CONTINUITY"); detected_type = "Apple iOS/Mac Device"
+                    elif hex_val.startswith("16"): 
+                        intel_tags.append("ACTIVE: NEARBY ACTION"); detected_type = "Apple Nearby Device"
+                    elif hex_val.startswith("0F"): 
+                        intel_tags.append("ACTIVE: FINDMY NETWORK"); detected_type = "Apple FindMy Network"
+                    elif not detected_type: 
+                        detected_type = "Apple Device"
+
+                
+                #MICROSOFT DECODER
+                elif comp_id == "0006": 
+                    if hex_val.startswith("0401"): detected_type = "Microsoft/Jabra Accessory"
+                    elif hex_val.startswith("03"): detected_type = "Windows PC / Device"
+
+                #ARUBA ENTERPRISE DECODER
+                elif comp_id == "011B": 
+                    detected_type = "Aruba Infrastructure"
+                    
+                    # 0x0A = Aruba OS 10 (AOS10) Management Beacon
+                    if hex_val.startswith("0A"):
+                        intel_tags.append("OS: ARUBAOS 10 (AOS10)")
+                        
+                        # Signature check: 17 bytes (34 hex chars) = Wi-Fi 7 / 700-Series
+                        if len(hex_val) == 34:
+                            detected_type = "AP-735"
+                            intel_tags.append("HW: WI-FI 7 (700-SERIES)")
+                        else:
+                            detected_type = "Aruba Access Point"
+
+                        # ID Extraction: Last 2 bytes are the Radio Suffix (e.g., 'qE')
+                        if len(v) >= 17:
+                            suffix = v[15:17].decode('ascii', errors='ignore')
+                            if not suffix.isalnum(): suffix = v[15:17].hex().upper()
+                            intel_tags.append(f"AP-SUFFIX: {suffix}")
+
+                        # Operational State (Byte 9)
+                        if len(v) >= 10:
+                            if v[9] == 0x82: intel_tags.append("MGMT: CONSOLE ACTIVE")
+                            elif v[9] == 0x02: intel_tags.append("MGMT: PRODUCTION")
+
+                #/SONY DECODER
+                elif comp_id == "012D": 
+                    # Grab a temporary name to check product lines
+                    temp_name = str(device.name or adv.local_name or "").upper()
+                    
+                    if "WH-" in temp_name or "WF-" in temp_name or "MDR-" in temp_name or "INZONE" in temp_name or "SRS-" in temp_name:
+                        detected_type = "Sony Audio Device"
+                        intel_tags.append("SONY AUDIO")
+                        # 040001 is standard standby/beaconing for Sony audio
+                        if hex_val.startswith("040001"): extra_tag = " [BEACONING]"
+                            
+                    elif "TV" in temp_name or "BRAVIA" in temp_name:
+                        detected_type = "Sony Smart TV"
+                        intel_tags.append("SONY TV")
+                        
+                    else:
+                        detected_type = "Sony Device"
+                
+                if comp_name: mfg_parsed.append(f"{comp_id} ({comp_name}){extra_tag}:{hex_val}")
+                else: mfg_parsed.append(f"{comp_id}{extra_tag}:{hex_val}")
+        except: pass
+        
+    mfg_hex = " | ".join(mfg_parsed)
+
+    svc_data_hex = ""
+    if adv.service_data:
+        try:
+            svc_data_hex = " | ".join([f"{str(k).split('-')[0].upper()}:{v.hex().upper()}" for k, v in adv.service_data.items()])
+            
+            #META QUEST STATE TRACKER
+            if "FEB8" in svc_data_hex:
+                if "2301" in svc_data_hex: intel_tags.append("STATUS: OFF FACE / ASLEEP")
+                elif "2300" in svc_data_hex or "2302" in svc_data_hex: intel_tags.append("STATUS: IN USE / ACTIVE")
+            
+            #SONY / FAST PAIR TRACKER
+            if "FE26" in svc_data_hex or "FE2C" in svc_data_hex:
+                if not detected_type: detected_type = "Google Fast Pair Device"
+                
+                if "Sony" in vendor_name or "LE_WH" in best_name:
+                    detected_type = "Sony Audio Device"
+                    intel_tags.append("FAST PAIR ACTIVE")
+                    
+            elif not detected_type:
+                if "FE9F" in svc_data_hex: detected_type = "Google Beacon"
+        except: pass
+        
+    services_count = len(adv.service_uuids) if adv.service_uuids else 0
+    best_name = device.name or adv.local_name or ""
+    mfg_hex = " | ".join(mfg_parsed)
+    svc_data_hex = " | ".join([f"{str(k).split('-')[0].upper()}:{v.hex().upper()}" for k, v in adv.service_data.items()]) if adv.service_data else ""
+    services_count = len(adv.service_uuids) if adv.service_uuids else 0
+
+    
+    # 2. Deep Linux / BlueZ Kernel Extraction (D-Bus)
+    dbus_props = {}
+    if isinstance(device.details, dict):
+        dbus_props = device.details.get('props', device.details)
+        
+    addr_type = str(dbus_props.get("AddressType", "N/A"))
+    resolved = bool(dbus_props.get("Resolved", False))
+    icon = str(dbus_props.get("Icon", ""))
+    paired = bool(dbus_props.get("Paired", False))
+    connected = bool(dbus_props.get("Connected", False))
+    trusted = bool(dbus_props.get("Trusted", False))
+    blocked = bool(dbus_props.get("Blocked", False))
+    svc_resolved = bool(dbus_props.get("ServicesResolved", False))
+    modalias = str(dbus_props.get("Modalias", ""))
+    alias = str(dbus_props.get("Alias", ""))
+    legacy_pairing = bool(dbus_props.get("LegacyPairing", False))
+    
+    raw_class = str(dbus_props.get("Class", ""))
+    ble_class = parse_cod(raw_class) if raw_class else ""
+    
+    # --- EXTRACT UUIDS EARLY SO OVERRIDES CAN USE THEM ---
+    dbus_uuids = dbus_props.get("UUIDs", [])
+    adv_uuids = adv.service_uuids if adv.service_uuids else []
+    combined_uuids = list(set(list(dbus_uuids) + list(adv_uuids)))
+    uuid_names = " | ".join(parse_uuids(combined_uuids))
+    
+    # --- TACTICAL OVERRIDE FOR TVs / STBs / SMARTTHINGS ---
+    known_name = shared_devices.get(addr, {}).get("name", "")
+    best_name = device.name or adv.local_name or known_name
+    name_upper = best_name.upper()
+    
+    # 0. ABSOLUTE APPLE HARDWARE OVERRIDE (Must be checked first)
+    if "v004C" in modalias:
+        if "p7808" in modalias or "p7807" in modalias:
+            if ble_class == "Phone" or icon == "phone":
+                detected_type = "Apple iPhone"
+                icon = "phone"
+                #NEW FORENSIC RULE: iAP2 / CarPlay Signature
+                if "deca-fade-deca-deafdecacafe" in str(combined_uuids).lower():
+                    if "CAPABILITY: CARPLAY / iAP2 READY" not in intel_tags:
+                        intel_tags.append("CAPABILITY: CARPLAY / iAP2 READY")
+            else:
+                detected_type = "Apple Mac"
+                icon = "computer"
+                if "HW: MACBOOK PRO (VERIFIED)" not in intel_tags:
+                    intel_tags.append("HW: MACBOOK PRO (VERIFIED)")
+        else:
+            detected_type = "Apple Mac/Device"
+            icon = "computer"
+            
+    # 1. Catch Android Box "Phones" (Only if not Apple hardware)
+    elif ble_class == "Phone" or icon == "phone":
+        if "TV" in name_upper or "BOX" in name_upper or "STB" in name_upper:
+            ble_class = "Set-Top Box / TV"
+            icon = "video-display"
+            detected_type = "Android TV / STB"
+            
+    # 2. Catch Windows PCs
+    elif ble_class == "Computer" or icon == "computer":
+        if "-DESKTOP" in name_upper or name_upper.startswith("DESKTOP-"):
+            detected_type = "Windows Desktop PC"
+            icon = "computer"
+            if "OS: WINDOWS (DESKTOP)" not in intel_tags: intel_tags.append("OS: WINDOWS (DESKTOP)")
+        elif "-LAPTOP" in name_upper or name_upper.startswith("LAPTOP-"):
+            detected_type = "Windows Laptop"
+            icon = "computer"
+            if "OS: WINDOWS (LAPTOP)" not in intel_tags: intel_tags.append("OS: WINDOWS (LAPTOP)")
+        else:
+            detected_type = "Computer / Workstation"
+            
+    # 3. Force TVs, WebOS, Frames, and Telia Boxes
+    elif "TV" in name_upper or "FRAME" in name_upper or "WEBOS" in name_upper or "TELIA" in name_upper or "BOX" in name_upper:
+        ble_class = ble_class if ble_class else "Set-Top Box / TV"
+        icon = "video-display" # Forces theemoji
+        if not detected_type:
+            detected_type = "Smart TV / STB"
+            
+    # 4. Samsung SmartThings (Usually TVs or Soundbars)
+    elif "SMARTTHINGS" in name_upper:
+        ble_class = "Smart Home Device"
+        icon = "video-display" # Forces theemoji
+        if not detected_type:
+            detected_type = "Samsung SmartThings"
+
+    # 5. Catch Hamina Tusk / Clip
+    elif "HAMINA" in name_upper or "TUSK" in name_upper:
+        detected_type = "Hamina Wi-Fi/BLE Tool"
+        icon = "network-wireless" # Closest to a Walrus! 
+        intel_tags.append("HAMINA HARDWARE")
+
+    # 6. Catch Flipper Zero (Name or RPC Service)
+    elif "FLIPPER" in name_upper:
+        detected_type = "Flipper Zero"
+        icon = "network-wireless"
+        intel_tags.append("MULTI-TOOL: FLIPPER ZERO")
+
+    # 7.TRACTIVE GPS PET TRACKER DECODER
+    elif "20130001-0719-4b6e-be5d-158ab92fa5a4" in str(combined_uuids).lower():
+        detected_type = "Tractive GPS Pet Tracker"
+        icon = "wearable" 
+        intel_tags.append("ACTIVE: TRACTIVE PET COLLAR")
+        
+        # The broadcast name is usually the unique device ID
+        if len(name_upper) == 8 and name_upper.isalnum():
+            intel_tags.append(f"TRACKER ID: {name_upper}")
+            
+        # Parse the FFFF MAC leak
+        if adv.manufacturer_data and 65535 in adv.manufacturer_data:
+            try:
+                raw_mac = adv.manufacturer_data[65535].hex().upper()
+                if len(raw_mac) == 12:
+                    intel_tags.append(f"BEACON MAC: {raw_mac[:2]}:{raw_mac[2:4]}:{raw_mac[4:6]}:{raw_mac[6:8]}:{raw_mac[8:10]}:{raw_mac[10:12]}")
+            except: pass
+
+    # 8. BLUETOOTH CLASSIC / ANDROID PROFILE HEURISTICS ---
+    # Fetch the UUIDs safely directly from dbus_props first
+    dbus_uuids_str = str(dbus_props.get("UUIDs", [])).lower()
+    
+    if ble_class == "Phone" or icon == "phone" or "android" in vendor_name.lower():
+        # Check for Personal Area Network / Bluetooth Tethering
+        if "00001116" in dbus_uuids_str or "00001115" in dbus_uuids_str:
+            intel_tags.append("CAPABILITY: BLUETOOTH TETHERING / PAN")
+            
+        # Check for Smartwatch / Car Sync Protocols
+        if "0000112f" in dbus_uuids_str or "00001132" in dbus_uuids_str:
+            intel_tags.append("SYNC: PHONEBOOK / SMS ACCESS ACTIVE")
+            
+        # Check for Discoverable / Public exposure
+        if addr_type == "public" and "private" not in vendor_name.lower():
+            intel_tags.append("STATE: DISCOVERABLE / PUBLIC MAC")
+
+    # 9. CLASS OF DEVICE (CoD) DECODER ---
+    device_class = dbus_props.get("Class")
+    if device_class:
+        # Convert decimal class to Hex (e.g., 5898764 -> 0x5A020C)
+        hex_class = f"0x{device_class:06X}"
+        
+        # Extract the Major Service Class (Bits 13-23)
+        service_class = (device_class >> 13) & 0x7FF
+        
+        capabilities = []
+        if service_class & (1 << 4): capabilities.append("Networking")
+        
+        #LAZY FIRMWARE FILTER: Android TV boxes falsely claim smartphone features
+        is_tv_or_stb = "TV" in detected_type or "STB" in detected_type
+        
+        if service_class & (1 << 6): 
+            if not is_tv_or_stb:
+                capabilities.append("Mic/Camera")
+                
+        if service_class & (1 << 7): 
+            if not is_tv_or_stb:
+                capabilities.append("File Transfer")
+        
+        if service_class & (1 << 9):
+            if not is_tv_or_stb:
+                capabilities.append("Telephony")
+        
+        if capabilities:
+            cap_string = ", ".join(capabilities)
+            intel_tags.append(f"HARDWARE: {cap_string}")
+    
+    raw_appearance = dbus_props.get("Appearance", "")
+    appearance_str = ""
+    if raw_appearance != "":
+        try:
+            app_int = int(raw_appearance)
+            appearance_str = APPEARANCE_DICT.get(app_int, str(app_int))
+        except:
+            appearance_str = str(raw_appearance)
+    
+
+    # --- Community decoder registry: let drop-in passive decoders enrich this device ---
+    try:
+        _ctx = {
+            "addr": addr, "name": best_name, "vendor": vendor_name,
+            "mfg_hex": mfg_hex, "svc_data_hex": svc_data_hex,
+            "uuid_names": uuid_names, "service_count": services_count,
+            "ble_class": ble_class, "icon": icon,
+            "detected_type": detected_type, "intel": intel_tags,
+        }
+        decoder_registry.run_passive(_ctx)
+        detected_type = _ctx.get("detected_type", detected_type)
+        icon = _ctx.get("icon", icon)
+        ble_class = _ctx.get("ble_class", ble_class)
+        intel_tags = _ctx.get("intel", intel_tags)
+    except Exception:
+        pass
+
+
+    return {
+        "best_name": best_name, "name_upper": name_upper, "vendor_name": vendor_name,
+        "detected_type": detected_type, "icon": icon, "intel_tags": intel_tags,
+        "mfg_hex": mfg_hex, "svc_data_hex": svc_data_hex, "services_count": services_count,
+        "addr_type": addr_type, "resolved": resolved, "paired": paired, "connected": connected,
+        "trusted": trusted, "blocked": blocked, "svc_resolved": svc_resolved,
+        "modalias": modalias, "alias": alias, "legacy_pairing": legacy_pairing,
+        "ble_class": ble_class, "uuid_names": uuid_names, "appearance_str": appearance_str,
+        "dbus_props": dbus_props,
+    }
+
+
+def safe_decode(device, adv, addr, shared_devices):
+    """decode() wrapped so a decoder bug can never crash the scanner."""
+    try:
+        return decode(device, adv, addr, shared_devices)
+    except Exception:
+        bn = (getattr(device, "name", None) or getattr(adv, "local_name", None) or "")
+        return {
+            "best_name": bn, "name_upper": bn.upper(), "vendor_name": "Unknown / Unregistered",
+            "detected_type": "", "icon": "", "intel_tags": [], "mfg_hex": "", "svc_data_hex": "",
+            "services_count": 0, "addr_type": "N/A", "resolved": False, "paired": False,
+            "connected": False, "trusted": False, "blocked": False, "svc_resolved": False,
+            "modalias": "", "alias": "", "legacy_pairing": False, "ble_class": "",
+            "uuid_names": "", "appearance_str": "", "dbus_props": {},
+        }
