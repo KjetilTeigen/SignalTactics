@@ -58,6 +58,12 @@
         .legend-item.dimmed { opacity: 0.25; filter: grayscale(100%); }
         .legend-item.active { opacity: 1 !important; filter: none !important; font-weight: bold; }
         .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+        .radar-zoom { position: absolute; top: 16px; left: 16px; z-index: 20; display: flex; align-items: center; gap: 6px; background: rgba(13,17,23,0.72); backdrop-filter: blur(4px); padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
+        .zoom-label { font-size: 0.65rem; color: var(--sub); letter-spacing: 1px; margin-right: 2px; }
+        .zoom-btn { width: auto; padding: 4px 8px; font-size: 0.75rem; font-weight: bold; background: transparent; border: 1px solid var(--border); border-radius: 5px; color: var(--sub); cursor: pointer; }
+        .zoom-btn:hover { background: #21262d; color: white; }
+        .zoom-btn.active { background: var(--accent); border-color: var(--accent); color: white; }
+        #btn-finder.active { background: var(--green); color: #0b0e14; border: none; }
     </style>
 </head>
 <body>
@@ -107,6 +113,7 @@
             
             <button id="btn-interrogate" style="background:#1f6feb; border:none; margin-top:10px; color:white; font-weight:bold;">⚡ DEEP INTERROGATE</button>
             <div style="font-size:0.68rem; color:var(--sub); margin-top:6px; line-height:1.3;">Connects briefly to read public GATT info. Skips HID (keyboards/mice). Normally invisible to the target: no pairing prompt.</div>
+            <button id="btn-finder" onclick="toggleFinder()" style="margin-top:8px;">🔇 Finder beep</button>
             <div id="hud-gatt" style="text-align:left; font-family:monospace; font-size:0.75rem; color:var(--green); margin-top:10px; max-height:150px; overflow-y:auto; display:none; background:rgba(0,0,0,0.5); padding:8px; border-radius:4px; border-left: 2px solid #1f6feb;"></div>
         </div>
 
@@ -136,6 +143,15 @@
     </div>
 
     <div class="main">
+        <div class="radar-zoom" id="radar-zoom">
+            <span class="zoom-label">ZOOM</span>
+            <button class="zoom-btn active" data-z="auto" onclick="setZoom(null)">Auto</button>
+            <button class="zoom-btn" data-z="2" onclick="setZoom(2)">2m</button>
+            <button class="zoom-btn" data-z="5" onclick="setZoom(5)">5m</button>
+            <button class="zoom-btn" data-z="10" onclick="setZoom(10)">10m</button>
+            <button class="zoom-btn" data-z="20" onclick="setZoom(20)">20m</button>
+            <button class="zoom-btn" data-z="50" onclick="setZoom(50)">50m</button>
+        </div>
         <div id="radar-ui"></div>
     </div>
 
@@ -168,6 +184,10 @@
         let globalData = [];
         const HOST_LABEL = "__HOST_LABEL__";
         let activeFilter = null;
+        let radarZoom = null;        // null = auto-scale, else meters
+        let finderOn = false;
+        let audioCtx = null;
+        let finderTimer = null;
         
         let configLoaded = false;
         let alertThreshold = 3.0;
@@ -579,10 +599,26 @@ let alertTag = isAlert ? `<span class="alert-badge">PROXIMITY</span>` : '';
             } else { hNode.style.display = 'none'; tNode.style.display = 'none'; document.getElementById('drop-target').style.display = 'none'; }
         }
 
+        function niceCeil(d) {
+            const steps = [1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 75, 100];
+            const target = Math.max(1, d * 1.15);
+            for (const s of steps) { if (s >= target) return s; }
+            return Math.ceil(target / 50) * 50;
+        }
+
+        function setZoom(v) {
+            radarZoom = v;
+            document.querySelectorAll('.zoom-btn').forEach(b => {
+                const on = (v === null && b.dataset.z === 'auto') || String(v) === b.dataset.z;
+                b.classList.toggle('active', on);
+            });
+            updateRadar();
+        }
+
         function updateRadar() {
             let devs = getFilteredDevs();
             const maxDist = devs.length ? Math.max(...devs.map(x=>x.distance)) : 0;
-            let maxR = Math.max(20, Math.min(60, maxDist + 5));
+            let maxR = radarZoom ? radarZoom : niceCeil(maxDist);
             
             // PERMANENT GHOST TRACE: Forces Plotly to maintain polar circle even if search is empty
             let traces = [{ 
@@ -616,6 +652,45 @@ let alertTag = isAlert ? `<span class="alert-badge">PROXIMITY</span>` : '';
                 polar: { bgcolor: 'transparent', radialaxis: { range: [0, maxR], gridcolor: '#242b38', color: '#8b949e', ticksuffix: 'm', nticks: 5, angle: 45 }, angularaxis: { gridcolor: '#242b38', color: '#8b949e', rotation: 90, direction: "clockwise", tickmode: 'array', tickvals: [0, 90, 180, 270], ticktext: ['N', 'E', 'S', 'W'] } },
                 margin: {t:30, b:30, l:30, r:30}, paper_bgcolor: 'transparent', showlegend: false, hoverlabel: { bgcolor: '#161b22', bordercolor: '#30363d', font: {color: 'white'} }
             }, {displayModeBar: false, responsive: true});
+        }
+
+        function finderBeep(freq, dur) {
+            if (!audioCtx) return;
+            const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+            o.type = 'sine'; o.frequency.value = freq;
+            o.connect(g); g.connect(audioCtx.destination);
+            const t = audioCtx.currentTime;
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.exponentialRampToValueAtTime(0.35, t + 0.008);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+            o.start(t); o.stop(t + dur + 0.02);
+        }
+
+        function scheduleFinder() {
+            if (!finderOn) { finderTimer = null; return; }
+            let interval = 1400;
+            const dv = globalData.find(x => x.mac === currentTarget);
+            if (dv) {
+                const d = Math.max(0.1, dv.distance);
+                interval = Math.min(1400, Math.max(80, d * 200));
+                const freq = Math.max(500, 1500 - d * 110);
+                finderBeep(freq, 0.06);
+            }
+            finderTimer = setTimeout(scheduleFinder, interval);
+        }
+
+        function toggleFinder() {
+            finderOn = !finderOn;
+            const btn = document.getElementById('btn-finder');
+            if (finderOn) {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                btn.classList.add('active'); btn.textContent = '🔊 Finder: ON';
+                if (!finderTimer) scheduleFinder();
+            } else {
+                btn.classList.remove('active'); btn.textContent = '🔇 Finder beep';
+                if (finderTimer) { clearTimeout(finderTimer); finderTimer = null; }
+            }
         }
 
         function updateUI() { updateTable(); updateHUD(); updateRadar(); }
