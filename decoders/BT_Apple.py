@@ -25,22 +25,22 @@ def decode_apple_device(comp_id: str, hex_val: str, modalias: str):
             major = int(hex_val[36:40], 16)
             minor = int(hex_val[40:44], 16)
             result["detected_type"] = "iBeacon"
-            result["intel_tags"].append(f"📍 iBEACON (Maj:{major} Min:{minor})")
+            result["intel_tags"].append(f"iBEACON (Maj:{major} Min:{minor})")
         elif hex_val.startswith("09"):
             result["detected_type"] = "Apple AirDrop"
-            result["intel_tags"].append("🍎 ACTIVE: AIRDROP")
+            result["intel_tags"].append("ACTIVE: AIRDROP")
         elif hex_val.startswith("10"):
             result["detected_type"] = "Apple AirPods/Audio"
-            result["intel_tags"].append("🍎 ACTIVE: AIRPODS/AUDIO")
+            result["intel_tags"].append("ACTIVE: AIRPODS/AUDIO")
         elif hex_val.startswith("12"):
             result["detected_type"] = "Apple iOS/Mac Device"
-            result["intel_tags"].append("🍎 ACTIVE: NEARBY/CONTINUITY")
+            result["intel_tags"].append("ACTIVE: NEARBY/CONTINUITY")
         elif hex_val.startswith("16"):
             result["detected_type"] = "Apple Nearby Device"
-            result["intel_tags"].append("🍎 ACTIVE: NEARBY ACTION")
+            result["intel_tags"].append("ACTIVE: NEARBY ACTION")
         elif hex_val.startswith("0F"):
             result["detected_type"] = "Apple FindMy Network"
-            result["intel_tags"].append("🍎 ACTIVE: FINDMY NETWORK")
+            result["intel_tags"].append("ACTIVE: FINDMY NETWORK")
         else:
             result["detected_type"] = "Apple Device"
 
@@ -50,7 +50,7 @@ def decode_apple_device(comp_id: str, hex_val: str, modalias: str):
             if prefix in modalias:
                 result["detected_type"] = hw_label
                 result["icon"] = "phone"
-                result["intel_tags"].append("📱 HARDWARE ID: iPHONE")
+                result["intel_tags"].append("HARDWARE ID: iPHONE")
                 break
 
     return result

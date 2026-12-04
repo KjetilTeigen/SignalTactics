@@ -23,26 +23,26 @@ def decode_heart_rate(data: bytes) -> str:
     flags = data[0]
     is_16bit = flags & 0x01
     hr = struct.unpack("<H", data[1:3])[0] if is_16bit else data[1]
-    return f"{hr} BPM ❤️"
+    return f"{hr} BPM"
 
 def decode_env_temp(data: bytes) -> str:
     """Decodes Environmental Sensing Temperature (0x2A6E, sint16, 0.01 resolution)."""
     if len(data) < 2:
         return f"RAW: {data.hex().upper()}"
     temp = struct.unpack("<h", data[:2])[0] * 0.01
-    return f"{temp:.2f}°C 🌡️"
+    return f"{temp:.2f}°C"
 
 def decode_env_humidity(data: bytes) -> str:
     """Decodes Environmental Sensing Humidity (0x2A6F, uint16, 0.01 resolution)."""
     if len(data) < 2:
         return f"RAW: {data.hex().upper()}"
     hum = struct.unpack("<H", data[:2])[0] * 0.01
-    return f"{hum:.2f}% 💧"
+    return f"{hum:.2f}%"
 
 SIG_DECODERS = {
     "00002a00": ("Device Name", "utf8"),
     "00002a01": ("Appearance", "hex"),
-    "00002a19": ("Battery Level", "uint8", "🔋"),
+    "00002a19": ("Battery Level", "uint8", ""),
     "00002a23": ("System ID", "hex"),
     "00002a24": ("Model Number", "utf8"),
     "00002a25": ("Serial Number", "utf8"),

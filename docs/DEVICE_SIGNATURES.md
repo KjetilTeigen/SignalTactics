@@ -59,6 +59,23 @@ Payload prefixes:
 
 The `0F` and `10` prefixes are your friends for "where's my watch / my AirPods".
 
+### Decoded Apple device states
+
+Beyond the message type, the status flags inside the Nearby Info payload reveal
+live behaviour. These were found by the toggle-and-diff method (capture, change
+one thing, capture again) and are decoded today:
+
+| State | Meaning |
+| :--- | :--- |
+| `ON WRIST / UNLOCKED` | Apple Watch is being worn and unlocked |
+| `OFF WRIST / LOCKED` | Apple Watch taken off the wrist |
+| `SCREEN ON / ACTIVE` | device screen is on / in active use |
+| `WITH OWNER / SAFE` | AirTag is near its owner (not a tracking alert) |
+| `FINDMY OFFLINE BEACON` | item is broadcasting on the offline Find My network |
+
+Because these are decoded states, the live **Events feed** logs the transition
+the moment it changes, for example an Apple Watch going `OFF WRIST -> ON WRIST`.
+
 ---
 
 ## Android / Vantiva set-top boxes (Altibox, Telia, etc.)

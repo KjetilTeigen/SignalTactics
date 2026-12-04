@@ -22,22 +22,22 @@ def notification_handler(sender, data: bytearray):
     try:
         ascii_text = data.decode('ascii').strip('\x00').strip()
         if ascii_text.isprintable() and len(ascii_text) > 1:
-            print(f"  [🔔 STREAM] {sender}: {ascii_text}")
+            print(f"  [STREAM] {sender}: {ascii_text}")
             return
     except Exception:
         pass
-    print(f"  [🔔 STREAM] {sender}: {data.hex().upper()}")
+    print(f"  [STREAM] {sender}: {data.hex().upper()}")
 
 async def scan_and_select():
-    print(f"📡 Sweeping the area for 5 seconds ({platform.system()})...")
+    print(f"Sweeping the area for 5 seconds ({platform.system()})...")
     devices_dict = await BleakScanner.discover(timeout=5.0, return_adv=True)
 
     if not devices_dict:
-        print("❌ No devices found.")
+        print("No devices found.")
         return None
 
     print(f"\n{'='*70}")
-    print(f"🎯 TARGETS ACQUIRED ({len(devices_dict)})")
+    print(f"TARGETS ACQUIRED ({len(devices_dict)})")
     print(f"{'='*70}")
 
     devices = list(devices_dict.items())
@@ -52,20 +52,20 @@ async def scan_and_select():
 
     while True:
         try:
-            choice = input("\n👉 Enter Target ID to Interrogate (or 'q' to quit): ")
+            choice = input("\nEnter Target ID to Interrogate (or 'q' to quit): ")
             if choice.lower() == 'q':
                 return None
             idx = int(choice)
             if 0 <= idx < len(sorted_devices):
                 return sorted_devices[idx][0], sorted_devices[idx][1][0]
-            print("⚠️ Invalid ID.")
+            print("Invalid ID.")
         except ValueError:
-            print("⚠️ Please enter a valid number.")
+            print("Please enter a valid number.")
 
 async def interrogate_target(target_id: str, ble_device=None, safe_mode: bool = True, wiretap_seconds: int = 10, save_profile: bool = True):
-    print(f"\n🔌 Initiating connection to {target_id}...")
+    print(f"\nInitiating connection to {target_id}...")
     if safe_mode:
-        print("🛡️ Safe Mode ACTIVE: Skipping HID/restricted services to prevent OS PIN prompts.")
+        print("Safe Mode ACTIVE: Skipping HID/restricted services to prevent OS PIN prompts.")
 
     notify_chars = []
     profile_dump = {
@@ -80,18 +80,18 @@ async def interrogate_target(target_id: str, ble_device=None, safe_mode: bool = 
     try:
         async with BleakClient(target_arg, timeout=12.0) as client:
             if not client.is_connected:
-                print("❌ Connection failed. Target may reject connections or be out of range.")
+                print("Connection failed. Target may reject connections or be out of range.")
                 return None
 
-            print("✅ CONNECTION ESTABLISHED. Enumerating GATT Profile...\n")
+            print("CONNECTION ESTABLISHED. Enumerating GATT Profile...\n")
 
             for service in client.services:
                 short_svc = service.uuid.split('-')[0].zfill(8).lower()
                 if safe_mode and short_svc in DANGER_SERVICES:
-                    print(f"📦 SERVICE: {service.uuid} ({service.description}) [⚠️ SKIPPED BY SAFE MODE]")
+                    print(f"SERVICE: {service.uuid} ({service.description}) [SKIPPED BY SAFE MODE]")
                     continue
 
-                print(f"📦 SERVICE: {service.uuid} ({service.description})")
+                print(f"SERVICE: {service.uuid} ({service.description})")
                 svc_record = {
                     "uuid": service.uuid,
                     "description": service.description,
@@ -100,7 +100,7 @@ async def interrogate_target(target_id: str, ble_device=None, safe_mode: bool = 
 
                 for char in service.characteristics:
                     props = ", ".join(char.properties)
-                    print(f"  ├── ⚙️ CHAR: {char.uuid} [{props}]")
+                    print(f"  ├──CHAR: {char.uuid} [{props}]")
                     char_record = {
                         "uuid": char.uuid,
                         "properties": list(char.properties),
@@ -115,16 +115,16 @@ async def interrogate_target(target_id: str, ble_device=None, safe_mode: bool = 
                             res = decode_gatt_characteristic(char.uuid, bytes(payload))
                             char_record["decoded"] = res["formatted"]
                             char_record["raw_hex"] = bytes(payload).hex().upper()
-                            print(f"  │   └── 🔓 DATA: {res['formatted']}")
+                            print(f"  │   └──DATA: {res['formatted']}")
                         except BleakError as e:
                             err_str = str(e)
                             if any(k in err_str for k in ["Access Denied", "Authentication", "Not Authorized"]):
-                                print("  │   └── 🔒 DATA: [ENCRYPTED / REQUIRES PAIRING]")
+                                print("  │   └──DATA: [ENCRYPTED / REQUIRES PAIRING]")
                                 char_record["decoded"] = "[ENCRYPTED]"
                             else:
-                                print(f"  │   └── ⚠️ READ ERROR: {e}")
+                                print(f"  │   └──READ ERROR: {e}")
                         except Exception as e:
-                            print(f"  │   └── ⚠️ READ ERROR: {e}")
+                            print(f"  │   └──READ ERROR: {e}")
 
                     if "notify" in char.properties or "indicate" in char.properties:
                         notify_chars.append(char.uuid)
@@ -136,7 +136,7 @@ async def interrogate_target(target_id: str, ble_device=None, safe_mode: bool = 
 
             if notify_chars and wiretap_seconds > 0:
                 print(f"{'='*70}")
-                print(f"🎧 STARTING WIRETAP (Listening for {wiretap_seconds} seconds...)")
+                print(f"STARTING WIRETAP (Listening for {wiretap_seconds} seconds...)")
                 print(f"{'='*70}")
 
                 for char_uuid in notify_chars:
@@ -146,7 +146,7 @@ async def interrogate_target(target_id: str, ble_device=None, safe_mode: bool = 
                     except Exception as e:
                         print(f"  [-] Failed to subscribe to {char_uuid}: {e}")
 
-                print("\n  ⏳ Waiting for live packets...\n")
+                print("\nWaiting for live packets...\n")
                 await asyncio.sleep(wiretap_seconds)
 
                 for char_uuid in notify_chars:
@@ -156,23 +156,23 @@ async def interrogate_target(target_id: str, ble_device=None, safe_mode: bool = 
                         pass
 
             print(f"\n{'='*70}")
-            print("🏁 INTERROGATION COMPLETE.")
+            print("INTERROGATION COMPLETE.")
 
             if save_profile:
                 safe_name = target_id.replace(":", "_")
                 filename = f"gatt_profile_{safe_name}.json"
                 with open(filename, "w", encoding="utf-8") as f:
                     json.dump(profile_dump, f, indent=2)
-                print(f"💾 GATT Blueprint saved to: {filename} (Feed this to AI to build new decoders!)")
+                print(f"GATT Blueprint saved to: {filename} (Feed this to AI to build new decoders!)")
 
             return profile_dump
 
     except BleakError as e:
-        print(f"\n❌ BLEAK ERROR: {e}")
+        print(f"\nBLEAK ERROR: {e}")
     except asyncio.TimeoutError:
-        print("\n❌ TIMEOUT: Target did not respond to connection request.")
+        print("\nTIMEOUT: Target did not respond to connection request.")
     except Exception as e:
-        print(f"\n❌ CRITICAL FAILURE: {e}")
+        print(f"\nCRITICAL FAILURE: {e}")
     return None
 
 async def main(target_arg=None):

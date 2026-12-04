@@ -5,9 +5,9 @@ from bleak import BleakScanner
 
 async def main(target_mac=None):
     scan_time = 12.0 
-    print(f"📡 Scanning for {scan_time} seconds (Interleaved: Classic BR/EDR + BLE)...")
+    print(f"Scanning for {scan_time} seconds (Interleaved: Classic BR/EDR + BLE)...")
     if target_mac:
-        print(f"🎯 Filtering for Target: {target_mac}")
+        print(f"Filtering for Target: {target_mac}")
     
     if platform.system() == "Linux":
         scanner = BleakScanner(
@@ -30,10 +30,10 @@ async def main(target_mac=None):
             
         found = True
         print(f"\n{'='*75}")
-        print(f"🎯 DEVICE: {device.name or 'Unknown'} [{mac}]")
+        print(f"DEVICE: {device.name or 'Unknown'} [{mac}]")
         print(f"{'='*75}")
         
-        print("\n[ 📻 LIVE ADVERTISEMENT DATA (Mostly BLE) ]")
+        print("\n[LIVE ADVERTISEMENT DATA (Mostly BLE) ]")
         print(f"  RSSI              : {adv.rssi} dBm")
         print(f"  TX Power          : {adv.tx_power if adv.tx_power else 'N/A'}")
         
@@ -53,7 +53,7 @@ async def main(target_mac=None):
             
         print(f"  Service UUIDs     : {', '.join(adv.service_uuids) if adv.service_uuids else 'None'}")
         
-        print("\n[ 🧠 RAW BLUEZ / OS CACHE (device.details) ]")
+        print("\n[RAW BLUEZ / OS CACHE (device.details) ]")
         details = device.details
         
         if isinstance(details, dict):
@@ -78,7 +78,7 @@ async def main(target_mac=None):
             print(f"  Raw Object: {details}")
 
     if not found:
-        print("\n❌ Target not found in the current scan window.")
+        print("\nTarget not found in the current scan window.")
 
 if __name__ == "__main__":
     target = sys.argv[1] if len(sys.argv) > 1 else None

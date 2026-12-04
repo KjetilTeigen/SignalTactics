@@ -32,8 +32,8 @@ def format_hex_diff(prev_hex, curr_hex):
 
 async def monitor_target(target_mac):
     target_mac = target_mac.upper()
-    print(f"🔬 Starting Differential Hex Analyzer for Target: {target_mac}")
-    print("📡 Listening in Dual-Mode (Classic BR/EDR + BLE). Press Ctrl+C to stop.\n")
+    print(f"Starting Differential Hex Analyzer for Target: {target_mac}")
+    print("Listening in Dual-Mode (Classic BR/EDR + BLE). Press Ctrl+C to stop.\n")
     
     last_mfg = {}
     last_svc_data = {}
@@ -45,7 +45,7 @@ async def monitor_target(target_mac):
             
         now_str = datetime.now().strftime("%H:%M:%S.%f")[:-3]
         state_changed = False
-        output_lines = [f"\n[{now_str}] 📶 RSSI: {adv.rssi} dBm | Name: {device.name or 'Unknown'}"]
+        output_lines = [f"\n[{now_str}]RSSI: {adv.rssi} dBm | Name: {device.name or 'Unknown'}"]
         
         # 1. Check Manufacturer Data Changes
         if adv.manufacturer_data:
@@ -57,12 +57,12 @@ async def monitor_target(target_mac):
                 if prev_hex != curr_hex:
                     state_changed = True
                     if prev_hex is None:
-                        output_lines.append(f"  🏭 MFG [0x{hex_id}] INITIAL : {' '.join([curr_hex[i:i+2] for i in range(0, len(curr_hex), 2)])}")
+                        output_lines.append(f"MFG [0x{hex_id}] INITIAL : {' '.join([curr_hex[i:i+2] for i in range(0, len(curr_hex), 2)])}")
                     else:
                         diff_str, changes = format_hex_diff(prev_hex, curr_hex)
-                        output_lines.append(f"  🏭 MFG [0x{hex_id}] CHANGED : {diff_str}")
+                        output_lines.append(f"MFG [0x{hex_id}] CHANGED : {diff_str}")
                         for c in changes:
-                            output_lines.append(f"      ↳ {c}")
+                            output_lines.append(f"{c}")
                     last_mfg[hex_id] = curr_hex
                     
         # 2. Check Service Data Changes
@@ -75,10 +75,10 @@ async def monitor_target(target_mac):
                 if prev_hex != curr_hex:
                     state_changed = True
                     if prev_hex is None:
-                        output_lines.append(f"  📦 SVC [{short_u}] INITIAL : {' '.join([curr_hex[i:i+2] for i in range(0, len(curr_hex), 2)])}")
+                        output_lines.append(f"SVC [{short_u}] INITIAL : {' '.join([curr_hex[i:i+2] for i in range(0, len(curr_hex), 2)])}")
                     else:
                         diff_str, changes = format_hex_diff(prev_hex, curr_hex)
-                        output_lines.append(f"  📦 SVC [{short_u}] CHANGED : {diff_str}")
+                        output_lines.append(f"SVC [{short_u}] CHANGED : {diff_str}")
                     last_svc_data[short_u] = curr_hex
 
         # 3. Check Service UUID List Changes (e.g., Soft vs Deep Standby)
@@ -86,7 +86,7 @@ async def monitor_target(target_mac):
         curr_uuids = sorted([str(u).split('-')[0].upper() for u in (adv.service_uuids or [])])
         if last_uuids != curr_uuids:
             state_changed = True
-            output_lines.append(f"  🔖 UUIDs ({len(curr_uuids)}): {', '.join(curr_uuids) if curr_uuids else 'None'}")
+            output_lines.append(f"UUIDs ({len(curr_uuids)}): {', '.join(curr_uuids) if curr_uuids else 'None'}")
             last_uuids = curr_uuids
 
         # 4. Print D-Bus Modalias / Class if newly resolved
@@ -95,7 +95,7 @@ async def monitor_target(target_mac):
             modalias = props.get("Modalias")
             cod = props.get("Class")
             if modalias or cod:
-                output_lines.append(f"  🧠 Kernel Info : Modalias={modalias or 'N/A'} | Class={cod or 'N/A'}")
+                output_lines.append(f"Kernel Info : Modalias={modalias or 'N/A'} | Class={cod or 'N/A'}")
 
         if state_changed:
             print("\n".join(output_lines))
@@ -129,4 +129,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(monitor_target(sys.argv[1]))
     except KeyboardInterrupt:
-        print("\n🛑 Analysis stopped.")
+        print("\nAnalysis stopped.")

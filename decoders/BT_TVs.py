@@ -30,17 +30,17 @@ def decode_tv_device(comp_id: str, raw_bytes: bytes, hex_val: str, service_uuids
             has_av_services = len(uuids_list) > 2
             
             if state_sig == "151317":
-                result["power_state"] = "ON 🟢"
-                result["intel_tags"].append("📺 POWER: ON 🟢")
+                result["power_state"] = "ON"
+                result["intel_tags"].append("POWER: ON")
             elif state_sig == "141216":
                 if has_av_services:
-                    result["power_state"] = "STANDBY (Ready) 🟡"
-                    result["intel_tags"].append("📺 POWER: STANDBY (Ready) 🟡")
+                    result["power_state"] = "STANDBY (Ready)"
+                    result["intel_tags"].append("POWER: STANDBY (Ready)")
                 else:
-                    result["power_state"] = "DEEP STANDBY 🔴"
-                    result["intel_tags"].append("📺 POWER: DEEP STANDBY 🔴")
+                    result["power_state"] = "DEEP STANDBY"
+                    result["intel_tags"].append("POWER: DEEP STANDBY")
             else:
-                result["intel_tags"].append(f"📺 STATE: {state_sig}")
+                result["intel_tags"].append(f"STATE: {state_sig}")
 
     # 2. Samsung Smart TVs / Soundbars (Company ID: 0x0075 / 117)
     elif comp_id == "0075":
@@ -48,7 +48,7 @@ def decode_tv_device(comp_id: str, raw_bytes: bytes, hex_val: str, service_uuids
             result["detected_type"] = "Samsung SmartThings / TV"
             result["icon"] = "video-display"
             result["ble_class"] = "Set-Top Box / TV"
-            result["intel_tags"].append("📺 SAMSUNG SMARTTHINGS")
+            result["intel_tags"].append("SAMSUNG SMARTTHINGS")
 
     # 3. Android TV / Vantiva / Telia / Altibox Set-Top Boxes (Often report Class as 'Phone')
     if any(k in name_upper for k in ["TV", "FRAME", "WEBOS", "TELIA", "ALTIBOX", "BOX", "STB"]):
@@ -61,6 +61,6 @@ def decode_tv_device(comp_id: str, raw_bytes: bytes, hex_val: str, service_uuids
         # Check if standard A/V profiles (110A/110C) are active
         short_uuids = [str(u).split('-')[0].upper() for u in uuids_list]
         if any(u in short_uuids for u in ["0000110A", "0000110C", "110A", "110C"]):
-            result["intel_tags"].append("🔊 A/V STACK ACTIVE")
+            result["intel_tags"].append("A/V STACK ACTIVE")
 
     return result

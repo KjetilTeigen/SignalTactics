@@ -36,7 +36,7 @@ def ruuvi_tag(ctx):
     """Ruuvi environmental tags advertise under company ID 0x0499."""
     ctx["detected_type"] = ctx.get("detected_type") or "Ruuvi Sensor"
     ctx["icon"] = ctx.get("icon") or "network-wireless"
-    ctx["intel"].append("🌡️ RUUVI TAG")
+    ctx["intel"].append("RUUVI TAG")
 
 
 @passive_decoder(company_id="0006", name="Microsoft")
@@ -46,7 +46,7 @@ def microsoft_swift_pair(ctx):
     ctx["icon"] = ctx.get("icon") or "computer"
     mfg = (ctx.get("mfg_hex") or "").upper()
     if mfg[4:6] in ("01", "02", "03"):
-        ctx["intel"].append("🪟 SWIFT PAIR (pairing)")
+        ctx["intel"].append("SWIFT PAIR (pairing)")
 
 
 @passive_decoder(name="Tile")
@@ -57,36 +57,36 @@ def tile_tracker(ctx):
     if mfg.startswith("067C") or "Tile" in uuids:
         ctx["detected_type"] = ctx.get("detected_type") or "Tile Tracker"
         ctx["icon"] = ctx.get("icon") or "network-wireless"
-        ctx["intel"].append("🔎 TILE TRACKER")
+        ctx["intel"].append("TILE TRACKER")
 
 
 # --- Quick brand decoders (company ID -> label) ---
 
 # Wearables & fitness
-brand("0087", "Garmin Wearable",     "wearable", "⌚ GARMIN")
-brand("0157", "Amazfit / Mi Band",   "wearable", "⌚ HUAMI (Amazfit/Mi Band)")
-brand("006B", "Polar (fitness)",     "wearable", "❤️ POLAR")
-brand("009F", "Suunto Watch",        "wearable", "⌚ SUUNTO")
-brand("03FF", "Withings Health",     "wearable", "⚖️ WITHINGS")
+brand("0087", "Garmin Wearable",     "wearable", "GARMIN")
+brand("0157", "Amazfit / Mi Band",   "wearable", "HUAMI (Amazfit/Mi Band)")
+brand("006B", "Polar (fitness)",     "wearable", "POLAR")
+brand("009F", "Suunto Watch",        "wearable", "SUUNTO")
+brand("03FF", "Withings Health",     "wearable", "WITHINGS")
 
 # Audio
-brand("05A7", "Sonos Speaker",       "audio-card",    "🔊 SONOS")
-brand("009E", "Bose Audio",          "audio-headset", "🎧 BOSE")
-brand("0057", "Harman / JBL Audio",  "audio-headset", "🎧 HARMAN / JBL")
-brand("0CC2", "Anker / soundcore",   "audio-headset", "🎧 ANKER / SOUNDCORE")
-brand("00CC", "Beats Audio",         "audio-headset", "🎧 BEATS")
-brand("065A", "Marshall Audio",      "audio-headset", "🎧 MARSHALL")
+brand("05A7", "Sonos Speaker",       "audio-card",    "SONOS")
+brand("009E", "Bose Audio",          "audio-headset", "BOSE")
+brand("0057", "Harman / JBL Audio",  "audio-headset", "HARMAN / JBL")
+brand("0CC2", "Anker / soundcore",   "audio-headset", "ANKER / SOUNDCORE")
+brand("00CC", "Beats Audio",         "audio-headset", "BEATS")
+brand("065A", "Marshall Audio",      "audio-headset", "MARSHALL")
 
 # Smart home / assistants
-brand("00E0", "Google / Nest",       "network-wireless", "🔎 GOOGLE FAST PAIR / NEST")
-brand("0171", "Amazon / Echo",       "network-wireless", "🔊 AMAZON ECHO")
+brand("00E0", "Google / Nest",       "network-wireless", "GOOGLE FAST PAIR / NEST")
+brand("0171", "Amazon / Echo",       "network-wireless", "AMAZON ECHO")
 
 # Sensors & DIY
-brand("038F", "Xiaomi Device",       "network-wireless", "📡 XIAOMI")
-brand("02E5", "ESP32 / DIY",         "network-wireless", "🔧 ESPRESSIF (ESP32)")
-brand("0059", "Nordic / DIY BLE",    "network-wireless", "🔧 NORDIC")
-brand("0E29", "Flipper Zero",        "network-wireless", "🐬 FLIPPER ZERO")
+brand("038F", "Xiaomi Device",       "network-wireless", "XIAOMI")
+brand("02E5", "ESP32 / DIY",         "network-wireless", "ESPRESSIF (ESP32)")
+brand("0059", "Nordic / DIY BLE",    "network-wireless", "NORDIC")
+brand("0E29", "Flipper Zero",        "network-wireless", "FLIPPER ZERO")
 
 # Trackers & peripherals
-brand("08C3", "Chipolo Tracker",     "network-wireless", "🔎 CHIPOLO")
-brand("01DA", "Logitech Device",     "input-mouse",      "🖱️ LOGITECH")
+brand("08C3", "Chipolo Tracker",     "network-wireless", "CHIPOLO")
+brand("01DA", "Logitech Device",     "input-mouse",      "LOGITECH")
