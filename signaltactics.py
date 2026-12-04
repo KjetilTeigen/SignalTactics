@@ -40,6 +40,13 @@ import decoders.registry as decoder_registry
 SHARED_DEVICES = {}
 SYSTEM_STATUS = "Initializing Engine..."
 active_scanner_tasks = []
+EVENTS = []          # recent state-change / proximity events (newest last)
+MAX_EVENTS = 150
+
+def log_event(mac, name, kind, text):
+    EVENTS.append({"t": int(time.time() * 1000), "mac": mac, "name": name, "kind": kind, "text": text})
+    if len(EVENTS) > MAX_EVENTS:
+        del EVENTS[:len(EVENTS) - MAX_EVENTS]
 
 
 # ==========================================
@@ -50,6 +57,15 @@ def master_telemetry_callback(device, adv):
     # 1. Capture basic telemetry
     addr = device.address
     rssi = adv.rssi
+    # RSSI 127 (and any non-negative) is the BLE / CoreBluetooth "unavailable"
+    # sentinel, not a real reading (this is the AirTag "positive dB" bug). Reuse
+    # the last good value, or skip this advertisement until we have one.
+    if rssi is None or rssi >= 0:
+        _prev_rssi = SHARED_DEVICES.get(addr, {}).get("rssi")
+        if _prev_rssi is not None and _prev_rssi < 0:
+            rssi = _prev_rssi
+        else:
+            return
     
     # 2. Extract best possible name for decoding logic
     best_name = device.name or adv.local_name or ""
@@ -661,6 +677,20 @@ def master_telemetry_callback(device, adv):
     dev["distance"] = calc_dist(smooth_rssi)
     dev["last_seen"] = time.time()
     
+    # --- Behaviour decoding: emit events when a device changes state ---
+    _dname = dev.get("name", "")
+    _state_tag = next((t for t in dev.get("intel", []) if ("POWER" in t.upper() or "STANDBY" in t.upper() or "WORN" in t.upper() or "REMOVED" in t.upper())), "")
+    _sig = f"{_dname}|{_state_tag}"
+    _prev_sig = dev.get("_state_sig")
+    if _prev_sig is not None and _prev_sig != _sig and _state_tag:
+        log_event(addr, _dname, "state", f"{_dname}: {_state_tag}")
+    dev["_state_sig"] = _sig
+
+    _near = dev.get("distance", 9999) <= APP_CONFIG.get("alert_threshold", 0.1)
+    if _near and not dev.get("_near", False):
+        log_event(addr, _dname, "proximity", f"{_dname} is very close ({dev.get('distance')} m)")
+    dev["_near"] = _near
+
     dev["history"].append({"t": int(time.time() * 1000), "r": round(smooth_rssi, 1)})
     if len(dev["history"]) > MAX_HISTORY: dev["history"].pop(0)
 
@@ -1006,6 +1036,7 @@ async def handle_data(request):
         "status": SYSTEM_STATUS, 
         "devices": active, 
         "serverTime": current_time,
+        "events": EVENTS[-60:],
         "config": {
             "alertThreshold": APP_CONFIG["alert_threshold"], 
             "adapters": ", ".join(APP_CONFIG["adapters"]),

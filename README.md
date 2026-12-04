@@ -56,11 +56,11 @@ The scanner is still a bit crude and under active development, but it already wo
 
 | Platform | LIVE scan | GHOST raw HCI | Notes |
 | :--- | :---: | :---: | :--- |
-| **Windows** | ✅ | - | Primary tested platform today. |
+| **Windows** | ✅ | - | Tested. |
 | **Linux / WLAN Pi** | ✅ | ✅ | The intended "always-on sensor" home. GHOST mode is Linux-only. |
-| **macOS** | ✅ | - | Supported through CoreBluetooth; GHOST auto-falls back to LIVE. Not yet tested on Apple Silicon, help wanted. |
+| **macOS** | ✅ | - | Tested and working (via CoreBluetooth; GHOST auto-falls back to LIVE). |
 
-> **Status, honestly:** Windows is where this build gets the most testing. The WLAN Pi and macOS paths are implemented but not fully shaken out yet. If you run it on either, please open an issue with how it went, good or bad.
+> **Status, honestly:** Tested and running on **Windows and macOS**. The WLAN Pi path is implemented but not fully shaken out yet. If you run it on a Pi, please open an issue with how it went, good or bad.
 
 ## 🚀 Quick start
 
