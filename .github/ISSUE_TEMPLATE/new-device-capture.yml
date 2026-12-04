@@ -1,0 +1,64 @@
+name: "📡 New device capture"
+description: "Share a Bluetooth device you'd like help decoding (no coding needed)."
+title: "[Device] <manufacturer / what it is>"
+labels: ["device-capture"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping map the Bluetooth world! Paste a capture below and
+        someone can help turn it into a decoder.
+
+        **Privacy:** please share captures of your *own* devices, and feel free
+        to redact the last three octets of any MAC address (`XX:XX:XX:**:**:**`).
+  - type: input
+    id: device
+    attributes:
+      label: What is the device?
+      placeholder: "e.g. LG OLED TV, Apple Watch SE, Tractive cat collar, unknown"
+    validations:
+      required: true
+  - type: dropdown
+    id: state
+    attributes:
+      label: What was it doing during the capture?
+      options:
+        - "On / active"
+        - "Off / standby / sleeping"
+        - "Pairing or waking"
+        - "Not sure"
+        - "Multiple states (I diffed it)"
+    validations:
+      required: true
+  - type: textarea
+    id: capture
+    attributes:
+      label: Capture output
+      description: "Paste the output of raw_ble.py / ble_interrogator.py, or attach a gatt_profile_*.json."
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform you captured on
+      options:
+        - "Windows"
+        - "Linux / WLAN Pi"
+        - "macOS"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else?
+      description: "Observations, what changed when you toggled the device, guesses, etc."
+    validations:
+      required: false
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Confirmation
+      options:
+        - label: "This is my own device (or one I'm authorised to scan), and I've redacted anything I consider private."
+          required: true
