@@ -6,9 +6,9 @@
 
 **A community radar for the devices around you.**
 
-<!-- Add a screenshot at docs/screenshot.png, but SANITISE it first: filter to
-     your own devices (e.g. just TVs) so no bystanders' device identifiers are
-     captured. Never commit a raw scan of a shared space. -->
+<img src="docs/img/demo-states.png" alt="SignalTactics list view: devices grouped by type, a STATE column with decoded states, and an events feed of state changes" width="100%">
+
+<sub>Demo data. Every device, name and address in these pictures is invented: never commit a real scan of a shared space.</sub>
 
 </div>
 
@@ -40,6 +40,31 @@ The scanner is still a bit crude and under active development, but it already wo
 - **Vendor identification** from the IEEE OUI database.
 - **Deep interrogation.** Safely connect to a target, walk its full GATT tree, read characteristics and wiretap live notifications, without triggering pairing prompts.
 - **Capture + replay.** Everything is logged to daily JSONL files you can export, share and replay later.
+
+## 🧠 What makes it different: it knows what devices are *doing*
+
+Most Bluetooth scanners stop at a list: an address, a name, a signal. SignalTactics decodes **behaviour**. For every device family we have reverse-engineered, it tracks a small state machine from the bytes the device is already broadcasting, without connecting to it:
+
+| Device | States it reports |
+| :--- | :--- |
+| LG webOS TV | `ON` · `STANDBY (Ready)` · `DEEP STANDBY` |
+| Samsung TV | `SCREEN ON / ACTIVE` · `ART MODE / STANDBY` · `STANDBY / SCREEN OFF` · `IDLE / BACKGROUND` · `DEEP SLEEP (SOC OFF)` |
+| Android TV / Google Cast box | `AWAKE / CAST READY` (goes silent when it sleeps) |
+| Apple Watch | `ON WRIST / UNLOCKED` · `OFF WRIST / LOCKED` |
+| AirTag / Find My accessory | `WITH OWNER / SAFE` · `FINDMY OFFLINE BEACON` (separated from its owner) |
+| Meta Quest | `IN USE / ACTIVE` · `OFF FACE / ASLEEP` |
+| Aruba AOS10 access point | `MGMT: PRODUCTION` · `MGMT: CONSOLE ACTIVE` |
+
+What you get from that:
+
+- **A STATE column**, colour coded by meaning: green is on or in use, amber is standby, grey is asleep, off or not worn, red is worth a look (a tracker separated from its owner, a Flipper Zero).
+- **A sticky state.** A device that skips the state bytes in one packet keeps its last known state instead of flickering.
+- **An events feed of transitions**, such as `Living Room TV: STANDBY (Ready) -> ON` or `Demo Watch: OFF WRIST / LOCKED -> ON WRIST / UNLOCKED`, with a timestamp, so you can see *when* the TV was switched on or the headset was taken off.
+- **State search:** `is:on`, `is:standby`, `is:off`, `is:stateful`, or `type:tv is:standby` for "which TVs were left in standby".
+
+<img src="docs/img/demo-radar.png" alt="SignalTactics radar view with the events feed and the grouped device list" width="100%">
+
+Every new state machine makes this table longer, and that is where you come in: if you can make a device change its state on demand (turn it on and off, put it on and take it off), you can decode it. See [Help us map the world](#-help-us-map-the-world-contributing).
 
 ## 🧰 What's in the box
 
@@ -116,6 +141,7 @@ The search box understands a small query language. Press `/` to jump to it and `
 | `intel:"power on"`, `intel:wrist` | by decoded state |
 | `rssi>-70`, `dist<2`, `seen<30` | by signal, distance, or seconds since last heard |
 | `is:new`, `is:near`, `is:named`, `-is:anon` | by flag; a leading `-` excludes |
+| `is:on`, `is:standby`, `is:off`, `is:stateful` | by decoded state (`is:stateful` = any device with a state) |
 
 **Hide anonymous** drops rotating and unidentifiable addresses, **Hide stale** drops anything not heard for 60 seconds, and **Details** shows the raw telemetry (manufacturer data, UUIDs, service data) on every row. Group by type, by vendor, or not at all. Click **Hide radar** for a full-width list with extra columns (type, decoded state, last heard, first seen) and live session statistics: devices heard right now, new in the last five minutes, and every address and named device seen this session. Your view settings are remembered in the browser.
 
@@ -183,6 +209,8 @@ This project is for curiosity, home automation, device inventory and learning ho
 - [x] Live event feed (state changes like a TV going on/off, and proximity hits)
 - [x] Grouped device list with a query-language search
 - [x] Optional radar: a wide list layout with more columns and session statistics
+- [x] Device state machines: sticky state per device, colour-coded STATE column, `OLD -> NEW` transition events, `is:on` / `is:off` search
+- [ ] State history per device (a timeline of when the TV was on)
 - [ ] Save and reload surveys
 - [ ] Prettier radar: declutter overlapping blips
 - [ ] Optional MQTT / home-automation output ("TV left on" → notification)

@@ -48,22 +48,25 @@ and tag it with `@passive_decoder`. The scanner calls it for every matching
 advertisement, no core changes needed.
 
 ```python
-from .registry import passive_decoder
+from .registry import passive_decoder, mfg_payload
 
 @passive_decoder(company_id="0499", name="Ruuvi")
 def ruuvi_tag(ctx):
     ctx["detected_type"] = ctx.get("detected_type") or "Ruuvi Sensor"
     ctx["icon"] = ctx.get("icon") or "network-wireless"
-    ctx["intel"].append("🌡️ RUUVI TAG")
+    ctx["intel"].append("RUUVI TAG")
 ```
 
-`company_id` is matched against the start of `ctx["mfg_hex"]`; pass `None` to run
-on every advertisement (for example to match on a service UUID instead). Your
+`company_id` is matched against every manufacturer block the device advertises;
+pass `None` to run on every advertisement (for example to match on a service UUID
+instead). To get the raw payload bytes for a company, use
+`mfg_payload(ctx, "0499")`: it returns the payload as upper-case hex without the
+company ID, or an empty string. Your
 function receives one `ctx` dict and mutates it in place:
 
 | Read from `ctx` | Meaning |
 | :--- | :--- |
-| `mfg_hex` | manufacturer payload hex (first 4 chars = company ID) |
+| `mfg_hex` | manufacturer data as `CID (Name):PAYLOADHEX`, several joined by ` \| ` (use `mfg_payload()` for the bytes) |
 | `vendor` | resolved vendor name |
 | `name` | best advertised name (may be empty) |
 | `svc_data_hex` | service-data hex |
@@ -76,6 +79,37 @@ function receives one `ctx` dict and mutates it in place:
 | `icon` | UI icon key (see `iconMap` in `ui_template.html`) |
 | `ble_class` | device-class override, e.g. `"Set-Top Box / TV"` |
 | `intel` (list) | append tag strings shown on the radar |
+
+### Reporting a state (the important part)
+
+Telling us *what* a device is gets it a label. Telling us what it is *doing*
+is what makes SignalTactics different. If the bytes you found encode a state,
+emit it as one tag with one of these prefixes:
+
+| Prefix | Use it for | Examples |
+| :--- | :--- | :--- |
+| `POWER:` | power modes | `POWER: ON`, `POWER: STANDBY (Ready)`, `POWER: DEEP STANDBY` |
+| `STATUS:` | activity, worn, with owner | `STATUS: ON WRIST / UNLOCKED`, `STATUS: OFF FACE / ASLEEP` |
+| `MGMT:` | operational mode of infrastructure | `MGMT: PRODUCTION` |
+
+A tag with one of these prefixes becomes the device's **state**: it gets its own
+STATE column, it is remembered when a later packet does not carry it, and every
+change is logged to the Events feed as `Device: OLD -> NEW`. The UI colours it by
+meaning, so use the usual words where they fit: `ON`, `ACTIVE`, `IN USE`,
+`AWAKE` read green; `STANDBY`, `IDLE` read amber; `DEEP SLEEP`, `OFF`,
+`LOCKED`, `ASLEEP` read grey. Emit at most one state tag per advertisement, and
+do not emit a state you are guessing at: if a byte value is unknown, say
+nothing rather than flap. Plain tags like `RUUVI TAG` stay as information.
+
+```python
+@passive_decoder(company_id="FFFF", name="Example lamp")
+def example_lamp(ctx):
+    state = mfg_payload(ctx, "FFFF")[2:4]   # byte 1 of the payload
+    if state == "01":
+        ctx["intel"].append("POWER: ON")
+    elif state == "00":
+        ctx["intel"].append("POWER: STANDBY")
+```
 
 Keep decoders pure (no I/O) and defensive; a decoder that raises is caught and
 skipped, so it can never crash the scanner. Check your decoder loads with:
@@ -132,7 +166,9 @@ Always read and test the result before opening a PR.
 > `SignalTactics` repository. New device support is added as drop-in passive
 > decoders in `decoders/community.py` using the `@passive_decoder(company_id=...)`
 > decorator; each decoder receives a `ctx` dict and mutates `ctx["detected_type"]`,
-> `ctx["icon"]`, `ctx["ble_class"]` and appends to `ctx["intel"]`. Manufacturer
+> `ctx["icon"]`, `ctx["ble_class"]` and appends to `ctx["intel"]`. A decoded state
+> (on/off, standby, worn/removed) is appended as exactly one tag prefixed
+> `POWER:`, `STATUS:` or `MGMT:`, and only for byte values that are confirmed. Manufacturer
 > names live in `MFG_DICT` (`st_config.py`); active GATT characteristics live in
 > `SIG_DECODERS` (`decoders/BT_GATT.py`).
 >

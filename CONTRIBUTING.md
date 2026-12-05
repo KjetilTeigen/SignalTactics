@@ -33,6 +33,8 @@ python hex_diff_analyzer.py <TARGET_ID>
 
 Now toggle the device: turn the TV on and off, wake the controller, start playing. Watch which bytes change (those are state flags) and which just tick upwards (those are rolling counters). Post your findings in an issue. This is often the key that unlocks a new decoder.
 
+States are what make SignalTactics different, so they are the most valuable thing you can find. When you turn one into a decoder, report it as a `POWER:`, `STATUS:` or `MGMT:` tag so it lands in the STATE column and the events feed (see [Reporting a state](docs/ADDING_DECODERS.md#reporting-a-state-the-important-part)).
+
 ## 3. Write or improve a decoder (coding)
 
 Decoders live in `decoders/` and are deliberately small and modular. Each file handles a category of device.

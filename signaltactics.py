@@ -48,6 +48,23 @@ SESSION_NAMED = set()   # every real advertised name heard this session
 MAX_SESSION_SET = 200000
 MAX_EVENTS = 150
 
+# Decoded tags that describe what a device is DOING right now (its state),
+# as opposed to what it is. Highest priority first; anything starting with
+# one of STATE_PREFIXES counts, plus the explicit STATE_PHRASES.
+STATE_PREFIXES = ("POWER:", "STATUS:", "MGMT:")
+STATE_PHRASES = ("FINDMY OFFLINE BEACON", "WORN", "REMOVED")
+
+def state_tag_of(tags):
+    """Pick the single state tag from a device's decoded tags, deterministically."""
+    found = [t for t in tags if t.upper().startswith(STATE_PREFIXES)
+             or any(p in t.upper() for p in STATE_PHRASES)]
+    found = [t for t in found if "UNKNOWN" not in t.upper()]
+    return sorted(found)[0] if found else ""
+
+def short_state(tag):
+    """'POWER: STANDBY (Ready)' -> 'STANDBY (Ready)'"""
+    return tag.split(":", 1)[-1].strip() if ":" in tag else tag
+
 def log_event(mac, name, kind, text):
     EVENTS.append({"t": int(time.time() * 1000), "mac": mac, "name": name, "kind": kind, "text": text})
     if len(EVENTS) > MAX_EVENTS:
@@ -175,12 +192,13 @@ def master_telemetry_callback(device, adv):
     
     # --- Behaviour decoding: emit events when a device changes state ---
     _dname = dev.get("name", "")
-    _state_tag = next((t for t in dev.get("intel", []) if any(k in t.upper() for k in ("POWER", "STANDBY", "WRIST", "WORN", "REMOVED", "WITH OWNER"))), "")
-    _sig = f"{_dname}|{_state_tag}"
-    _prev_sig = dev.get("_state_sig")
-    if _prev_sig is not None and _prev_sig != _sig and _state_tag:
-        log_event(addr, _dname, "state", f"{_dname}: {_state_tag}")
-    dev["_state_sig"] = _sig
+    _state_tag = state_tag_of(dev.get("intel", []))
+    _prev_state = dev.get("_state_tag", "")
+    if _state_tag:
+        # A packet without a state tag keeps the last known state (no flapping).
+        if _prev_state and _prev_state != _state_tag:
+            log_event(addr, _dname, "state", f"{_dname}: {short_state(_prev_state)} -> {short_state(_state_tag)}")
+        dev["_state_tag"] = _state_tag
 
     _near = dev.get("distance", 9999) <= APP_CONFIG.get("alert_threshold", 0.1)
     if _near and not dev.get("_near", False):
@@ -518,7 +536,7 @@ async def handle_data(request):
             "mac": dev["mac"], "name": dev["name"], "vendor": dev["vendor"],
             "rssi": dev["rssi"], "distance": dev["distance"], 
             "history": dev["history"], "velocity": dev["velocity"],
-            "lastSeen": dev["last_seen"], "mfg": dev["mfg"], "firstSeen": dev.get("first_seen", dev["last_seen"]), "dtype": dev.get("dtype", ""), "named": dev.get("named", False),
+            "lastSeen": dev["last_seen"], "mfg": dev["mfg"], "firstSeen": dev.get("first_seen", dev["last_seen"]), "dtype": dev.get("dtype", ""), "named": dev.get("named", False), "state": dev.get("_state_tag", ""),
             "tx": dev["tx"], "services": dev["services"], "svc_data": dev["svc_data"],
             "addr_type": dev.get("addr_type", "N/A"), "resolved": dev.get("resolved", False), "icon": dev.get("icon", ""),
             "appearance": dev.get("appearance", ""), "paired": dev.get("paired", False), 

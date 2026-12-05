@@ -16,7 +16,7 @@ decoders (Apple, LG, Samsung, Sony, Meta). Company IDs are from the Bluetooth SI
 assigned-numbers list (see docs/DECODER_SOURCES.md). Keep decoders pure: read
 from ctx, write back to ctx, no I/O.
 """
-from .registry import passive_decoder
+from .registry import passive_decoder, mfg_payload
 
 
 def brand(company_id, label, icon, tag):
@@ -44,8 +44,8 @@ def microsoft_swift_pair(ctx):
     """Microsoft (0x0006): Windows devices and Swift Pair accessory beacons."""
     ctx["detected_type"] = ctx.get("detected_type") or "Microsoft Device"
     ctx["icon"] = ctx.get("icon") or "computer"
-    mfg = (ctx.get("mfg_hex") or "").upper()
-    if mfg[4:6] in ("01", "02", "03"):
+    payload = mfg_payload(ctx, "0006")
+    if payload[0:2] in ("01", "02", "03"):
         ctx["intel"].append("SWIFT PAIR (pairing)")
 
 
@@ -54,7 +54,7 @@ def tile_tracker(ctx):
     """Tile trackers: company ID 0x067C, or legacy service UUID 0xFEED."""
     mfg = (ctx.get("mfg_hex") or "").upper()
     uuids = str(ctx.get("uuid_names") or "")
-    if mfg.startswith("067C") or "Tile" in uuids:
+    if mfg_payload(ctx, "067C") or mfg.startswith("067C") or "Tile" in uuids:
         ctx["detected_type"] = ctx.get("detected_type") or "Tile Tracker"
         ctx["icon"] = ctx.get("icon") or "network-wireless"
         ctx["intel"].append("TILE TRACKER")
