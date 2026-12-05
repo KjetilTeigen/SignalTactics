@@ -102,6 +102,23 @@ python raw_ble.py AA:BB:CC:DD:EE:FF   # ...or just one target
 python ble_interrogator.py        # pick a target and deep-interrogate it
 ```
 
+## 🔎 Finding things fast
+
+The device list is grouped by type (Trackers, TVs, Wearables, Audio, Phones, Computers, Sensors...) with live counts and a "best signal / nearest" summary per group. The noisy groups, rotating Apple addresses and fully anonymous devices, start collapsed, so a crowded room stays readable. Click a group header to fold it, click legend entries to filter (multi-select), and lock any device to pin it at the top with its full telemetry.
+
+The search box understands a small query language. Press `/` to jump to it and `Esc` to clear:
+
+| Query | Finds |
+| :--- | :--- |
+| `living tv` | every word must match somewhere in the device |
+| `type:tv`, `type:audio\|wearable` | by category; `\|` means "or" |
+| `vendor:sony`, `name:"iphone"`, `mfg:004c` | by field (name, mac, vendor, mfg, uuid) |
+| `intel:"power on"`, `intel:wrist` | by decoded state |
+| `rssi>-70`, `dist<2`, `seen<30` | by signal, distance, or seconds since last heard |
+| `is:new`, `is:near`, `is:named`, `-is:anon` | by flag; a leading `-` excludes |
+
+**Hide anonymous** drops rotating and unidentifiable addresses, **Hide stale** drops anything not heard for 60 seconds, and **Details** shows the raw telemetry (manufacturer data, UUIDs, service data) on every row. Group by type, by vendor, or not at all. Your view settings are remembered in the browser.
+
 ## 🔬 How the decoding works
 
 A Bluetooth device gives away information two ways, and SignalTactics reads both:
@@ -164,6 +181,7 @@ This project is for curiosity, home automation, device inventory and learning ho
 - [x] A "bip bip" proximity finder (audible beep as you get closer to a locked target)
 - [x] Auto-scaling radar with zoom controls
 - [x] Live event feed (state changes like a TV going on/off, and proximity hits)
+- [x] Grouped device list with a query-language search
 - [ ] Save and reload surveys
 - [ ] Prettier radar: declutter overlapping blips
 - [ ] Optional MQTT / home-automation output ("TV left on" → notification)

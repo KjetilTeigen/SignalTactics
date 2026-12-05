@@ -83,7 +83,7 @@ def master_telemetry_callback(device, adv):
 
     if addr not in SHARED_DEVICES:
         SHARED_DEVICES[addr] = {
-            "mac": addr, "name": "Unknown Device", "vendor": vendor_name,
+            "mac": addr, "name": "Unknown Device", "vendor": vendor_name, "first_seen": time.time(), "dtype": "", "named": False,
             "kf": KalmanFilter(), "history": [], "last_seen": time.time(),
             "velocity": 0, "mfg": mfg_hex, "tx": tx_power, "services": services_count,
             "svc_data": svc_data_hex, "addr_type": addr_type, "resolved": resolved, "icon": icon,
@@ -129,6 +129,15 @@ def master_telemetry_callback(device, adv):
         elif detected_type:
             dev["name"] = f"[{detected_type}]"
         
+    # Remember the decoded type (sticky) and whether the device advertised a real name,
+    # so the UI can group reliably and tell real devices from rotating anonymous ones.
+    if detected_type:
+        dev["dtype"] = detected_type
+    _adv_name = device.name or adv.local_name or ""
+    _bare = _adv_name.replace(":", "").replace("-", "")
+    if _adv_name and not (len(_bare) == 12 and all(c in "0123456789abcdefABCDEF" for c in _bare)):
+        dev["named"] = True
+
     dev["mfg"] = mfg_hex or dev["mfg"]
     dev["svc_data"] = svc_data_hex or dev["svc_data"]
     dev["tx"] = str(tx_power) if tx_power != "N/A" else str(dev["tx"])
@@ -501,7 +510,7 @@ async def handle_data(request):
             "mac": dev["mac"], "name": dev["name"], "vendor": dev["vendor"],
             "rssi": dev["rssi"], "distance": dev["distance"], 
             "history": dev["history"], "velocity": dev["velocity"],
-            "lastSeen": dev["last_seen"], "mfg": dev["mfg"],
+            "lastSeen": dev["last_seen"], "mfg": dev["mfg"], "firstSeen": dev.get("first_seen", dev["last_seen"]), "dtype": dev.get("dtype", ""), "named": dev.get("named", False),
             "tx": dev["tx"], "services": dev["services"], "svc_data": dev["svc_data"],
             "addr_type": dev.get("addr_type", "N/A"), "resolved": dev.get("resolved", False), "icon": dev.get("icon", ""),
             "appearance": dev.get("appearance", ""), "paired": dev.get("paired", False), 

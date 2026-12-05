@@ -65,6 +65,40 @@
         .legend-item:hover { opacity: 0.8; }
         .legend-item.dimmed { opacity: 0.25; filter: grayscale(100%); }
         .legend-item.active { opacity: 1 !important; filter: none !important; font-weight: bold; }
+        .legend-item .cnt { color: var(--sub); font-weight: normal; }
+        .search-wrap { position: relative; margin-bottom: 8px; }
+        .search-wrap .search-box { padding-right: 70px; }
+        .search-btns { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; }
+        .search-btns button { width: auto; padding: 2px 9px; font-size: 0.85rem; background: transparent; border: 1px solid var(--border); color: var(--sub); }
+        .search-btns button:hover { color: white; background: #21262d; }
+        .search-help { display: none; font-size: 0.75rem; color: var(--sub); background: #0b0e14; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; line-height: 1.9; }
+        .search-help.open { display: block; }
+        .search-help code { color: var(--text); background: rgba(255,255,255,0.07); padding: 1px 6px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+        .search-help code:hover { background: var(--accent); color: white; }
+        .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+        .chip { font-size: 0.75rem; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--sub); cursor: pointer; user-select: none; }
+        .chip:hover { color: white; }
+        .chip.on { background: var(--accent); border-color: var(--accent); color: white; }
+        .list-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; font-size: 0.78rem; color: var(--sub); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+        .list-toolbar a { color: var(--sub); cursor: pointer; text-decoration: underline; margin-left: 12px; }
+        .list-toolbar a:hover { color: white; }
+        tr.grp-hdr td { background: #11161f; padding: 7px 10px; font-size: 0.8rem; color: var(--text); position: sticky; top: 40px; z-index: 4; border-bottom: 1px solid var(--border); }
+        tr.grp-hdr:hover td { background: #1a202a; }
+        tr.pin-hdr td { background: rgba(255,0,60,0.14); color: var(--accent); font-weight: bold; letter-spacing: 1px; cursor: default; }
+        .grp-name { font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; margin: 0 6px; }
+        .grp-cnt { background: rgba(255,255,255,0.08); padding: 1px 8px; border-radius: 999px; font-size: 0.72rem; }
+        .grp-meta { float: right; color: var(--sub); font-size: 0.72rem; }
+        .chev { display: inline-block; width: 0; height: 0; border-left: 6px solid var(--sub); border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform 0.15s; vertical-align: middle; }
+        tr.grp-hdr.open .chev { transform: rotate(90deg); }
+        tr.dev-row td { padding: 8px 10px; }
+        .dev-name { color: white; font-size: 1rem; font-weight: bold; }
+        .dev-sub { color: var(--sub); font-size: 0.78rem; margin-top: 2px; }
+        .dev-sub .mono { font-family: monospace; }
+        .intel-badge { font-size: 0.72rem; margin: 4px 4px 0 0; display: inline-block; padding: 2px 6px; border-radius: 4px; background: var(--accent); color: white; font-weight: bold; font-family: monospace; }
+        .new-badge { background: var(--green); color: #0b0e14; padding: 1px 5px; border-radius: 4px; font-size: 0.62rem; font-weight: bold; margin-left: 6px; vertical-align: middle; }
+        .cat-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+        .sig-bar { height: 4px; background: #242b38; border-radius: 2px; margin-top: 5px; overflow: hidden; }
+        .sig-bar > span { display: block; height: 100%; border-radius: 2px; }
         .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
         .radar-zoom { position: absolute; top: 16px; left: 16px; z-index: 20; display: flex; align-items: center; gap: 6px; background: rgba(13,17,23,0.72); backdrop-filter: blur(4px); padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
         .zoom-label { font-size: 0.65rem; color: var(--sub); letter-spacing: 1px; margin-right: 2px; }
@@ -102,17 +136,44 @@
             <button id="btn-restart-bt" style="background: var(--alert); border: none; margin-top: 10px;">⚠️ RESTART BLUEZ</button>
         </div>
 
+        <div class="search-wrap">
+            <input type="text" id="search" class="search-box" placeholder="Search devices  ( press / )" autocomplete="off" spellcheck="false">
+            <div class="search-btns">
+                <button id="search-clear" title="Clear search (Esc)">&times;</button>
+                <button id="search-help-btn" title="Search syntax">?</button>
+            </div>
+        </div>
+        <div class="search-help" id="search-help">
+            All words must match, anywhere in the device. Click an example to add it:<br>
+            <code>type:tv</code> <code>type:audio|wearable</code> <code>vendor:sony</code>
+            <code>name:"iphone"</code> <code>intel:"power on"</code> <code>rssi&gt;-70</code>
+            <code>dist&lt;2</code> <code>seen&lt;30</code> <code>is:new</code> <code>is:near</code>
+            <code>-is:anon</code> <code>mfg:004c</code><br>
+            Fields: name, mac, vendor, type, intel, mfg, uuid, rssi, dist, seen, tx.<br>
+            Flags (<b>is:</b>): named, anon, new, near, live, stale, target, connected, paired.<br>
+            Prefix <b>-</b> to exclude, use <b>|</b> for "or", quotes for phrases.
+        </div>
+        <div class="chip-row">
+            <span class="chip" id="chip-anon" title="Hide rotating / unidentified addresses (no name, no decoded identity)">Hide anonymous</span>
+            <span class="chip" id="chip-stale" title="Hide devices not heard for 60 seconds">Hide stale</span>
+            <span class="chip" id="chip-details" title="Show raw telemetry (MFG, UUIDs, service data...) on every row">Details</span>
+        </div>
+        <div style="display:flex; gap:8px; margin-bottom: 10px;">
+            <select id="cfg-group" class="cfg-select" style="margin:0; flex:1;">
+                <option value="type">Group: Type</option>
+                <option value="vendor">Group: Vendor</option>
+                <option value="none">Group: None</option>
+            </select>
+            <select id="cfg-sort" class="cfg-select" style="margin:0; flex:1;">
+                <option value="rssi">Sort: Signal</option>
+                <option value="dist">Sort: Distance</option>
+                <option value="name">Sort: Name</option>
+                <option value="seen">Sort: Last seen</option>
+            </select>
+        </div>
         <label style="color:var(--sub); font-size:0.85rem; display:flex; align-items:center; gap:8px; margin-bottom: 15px; cursor: pointer;">
-            <input type="checkbox" id="cfg-freeze" style="accent-color: var(--accent); transform: scale(1.2);"> ❄️ Freeze List Sorting
+            <input type="checkbox" id="cfg-freeze" style="accent-color: var(--accent); transform: scale(1.2);"> Freeze list order
         </label>
-
-        <select id="cfg-sort" class="cfg-select" style="margin-bottom: 10px;">
-            <option value="rssi">Sort By: Signal (RSSI)</option>
-            <option value="dist">Sort By: Distance</option>
-            <option value="name">Sort By: Identity / Name</option>
-        </select>
-
-        <input type="text" id="search" class="search-box" style="margin-bottom: 15px;" placeholder="🔍 Search Identity...">
 
         <div class="target-hud" id="hud">
             <div id="hud-name" style="color:var(--accent); font-weight:bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">LOCKED</div>
@@ -127,26 +188,14 @@
 
         <button id="drop-target" class="hunt" style="display:none;">DROP LOCK</button>
         
-        <div style="font-size:0.72rem; color:var(--sub); text-transform:uppercase; letter-spacing:1px; margin-top:15px; margin-bottom:-8px;">Filter by type (tap)</div>
-        <div class="legend" id="radar-legend">
-            <div class="legend-item" onclick="toggleFilter('apple')"><span class="dot" style="background:#00f2ff"></span> Apple</div>
-            <div class="legend-item" onclick="toggleFilter('android')"><span class="dot" style="background:#3fb950"></span> Android/Google</div>
-            <div class="legend-item" onclick="toggleFilter('samsung')"><span class="dot" style="background:#1f6feb"></span> Samsung</div>
-            <div class="legend-item" onclick="toggleFilter('tv')"><span class="dot" style="background:#f778ba"></span> TVs / STB</div>
-            <div class="legend-item" onclick="toggleFilter('microsoft')"><span class="dot" style="background:#9d68dc"></span> Microsoft/PC</div>
-            <div class="legend-item" onclick="toggleFilter('sony')"><span class="dot" style="background:#ff7b72"></span> Sony</div>
-            <div class="legend-item" onclick="toggleFilter('meta')"><span class="dot" style="background:#d2a8ff"></span> Meta/Quest VR</div>
-            <div class="legend-item" onclick="toggleFilter('audio')"><span class="dot" style="background:#f0883e"></span> Audio/Headsets</div>
-            <div class="legend-item" onclick="toggleFilter('known')"><span class="dot" style="background:#f2e05a"></span> Other Known</div>
-            <div class="legend-item" onclick="toggleFilter('private')"><span class="dot" style="background:#8b949e"></span> Private/Hidden</div>
-            <div class="legend-item" style="cursor: default;"><span class="dot" style="background:#ff003c; border: 1px solid white;"></span> Target Locked</div>
-        </div>
+        <div style="font-size:0.72rem; color:var(--sub); text-transform:uppercase; letter-spacing:1px; margin-top:15px; margin-bottom:-8px;">Filter by type (click, multi-select)</div>
+        <div class="legend" id="radar-legend"></div>
         
         <button onclick="exportData()" class="export">💾 EXPORT JSON STATE</button>
         <input type="file" id="file-upload" accept=".json,.jsonl" style="display: none;">
         <button onclick="document.getElementById('file-upload').click()" class="export" style="margin-top: 10px;">📂 LOAD / REPLAY CAPTURE</button>
         <div style="margin-top:14px; font-size:0.68rem; color:var(--sub); line-height:1.5; border-top:1px solid var(--border); padding-top:12px;">
-            SignalTactics · © 2026 Kjetil Teigen Hansen (TeigenRF)<br>Licensed under GPL-3.0
+            SignalTactics · © 2026 Kjetil Teigen Hansen (TeigenRF)<br>Licensed under AGPL-3.0
         </div>
     </div>
 
@@ -176,6 +225,10 @@
                 <div>Max: <strong id="stat-max">--</strong></div>
             </div>
         </div>
+        <div class="list-toolbar">
+            <span id="list-count">--</span>
+            <span><a id="grp-expand">Expand all</a><a id="grp-collapse">Collapse all</a></span>
+        </div>
         <div class="table-wrap">
             <table>
                 <colgroup>
@@ -183,7 +236,7 @@
                     <col style="width: 22%;">
                     <col style="width: 20%;">
                 </colgroup>
-                <thead><tr><th>IDENTITY / MAC / TELEMETRY</th><th>RSSI</th><th>DIST</th></tr></thead>
+                <thead><tr><th>DEVICE</th><th>RSSI</th><th>DIST</th></tr></thead>
                 <tbody id="device-table"></tbody>
             </table>
         </div>
@@ -195,7 +248,7 @@
         let searchQuery = "";
         let globalData = [];
         const HOST_LABEL = "__HOST_LABEL__";
-        let activeFilter = null;
+        let activeFilters = new Set();   // empty = all categories
         let radarZoom = null;        // null = auto-scale, else meters
         let finderOn = false;
         let audioCtx = null;
@@ -283,11 +336,6 @@
             }, 1000);
         };
         
-        document.getElementById('search').oninput = (e) => { 
-            searchQuery = e.target.value.toLowerCase(); 
-            lastSortTime = 0; 
-            updateUI(); 
-        }
         document.getElementById('drop-target').onclick = () => { currentTarget = "NONE"; updateUI(); }
 
         function getAngle(m) {
@@ -295,59 +343,276 @@
             return Math.abs(h) % 360;
         }
 
-        function getDeviceType(dv) {
-            const combo = `${dv.vendor} ${dv.name} ${dv.mfg}`.toLowerCase();
-            
-            // 1. Check specific form-factors first so they don't get swallowed by general brands
-            if(combo.includes('zound') || combo.includes('marshall') || combo.includes('jabra') || combo.includes('audio') || combo.includes('headset') || combo.includes('sound') || combo.includes('wh-')) return 'audio';
-            if(combo.includes('meta') || combo.includes('oculus') || combo.includes('quest')) return 'meta';
-            if(combo.includes('tv') || combo.includes('webos') || combo.includes('set-top') || combo.includes('stb') || combo.includes('vantiva') || combo.includes('altibox') || combo.includes('bravia') || combo.includes('smartthings') || (dv.intel && dv.intel.join(' ').includes('📺'))) return 'tv';
-            
-            // 2. Check general tech brands next
-            if(combo.includes('apple')) return 'apple';
-            if(combo.includes('google') || combo.includes('android')) return 'android';
-            if(combo.includes('samsung')) return 'samsung';
-            if(combo.includes('microsoft') || combo.includes('windows')) return 'microsoft';
-            if(combo.includes('sony')) return 'sony';
-            
-            // 3. Fallbacks
-            if(dv.vendor.toLowerCase().includes('private') || dv.vendor.toLowerCase().includes('unknown')) return 'private';
-            return 'known';
+        // ================= DEVICE CATEGORIES (grouping, legend, radar colours) =================
+        const CATEGORIES = [
+            { id: 'tracker',   label: 'Trackers & Find My',   color: '#ffd33d' },
+            { id: 'tv',        label: 'TVs & set-top boxes',  color: '#f778ba' },
+            { id: 'wearable',  label: 'Watches & wearables',  color: '#39d0d8' },
+            { id: 'audio',     label: 'Audio',                color: '#f0883e' },
+            { id: 'phone',     label: 'Phones & tablets',     color: '#00f2ff' },
+            { id: 'computer',  label: 'Computers',            color: '#9d68dc' },
+            { id: 'vr',        label: 'VR / Meta',            color: '#d2a8ff' },
+            { id: 'sensor',    label: 'Sensors & DIY',        color: '#3fb950' },
+            { id: 'infra',     label: 'Infrastructure',       color: '#a5d6ff' },
+            { id: 'apple',     label: 'Other Apple',          color: '#7ee8f2' },
+            { id: 'google',    label: 'Google / Android',     color: '#56d364' },
+            { id: 'samsung',   label: 'Samsung',              color: '#1f6feb' },
+            { id: 'microsoft', label: 'Microsoft',            color: '#b392f0' },
+            { id: 'sony',      label: 'Sony',                 color: '#ff7b72' },
+            { id: 'known',     label: 'Other known',          color: '#f2e05a' },
+            { id: 'anon',      label: 'Anonymous / private',  color: '#8b949e' }
+        ];
+        const CAT_BY_ID = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
+        const CAT_ORDER = Object.fromEntries(CATEGORIES.map((c, i) => [c.id, i]));
+
+        // First match wins. Trackers are checked before icons so an AirTag or pet collar
+        // is never filed under "wearable" just because of its icon.
+        const RULES = [
+            ['tracker',   /airtag|find ?my|tile tracker|chipolo|smarttag|tracker|tractive/],
+            ['tv',        /\btv\b|smart ?tv|webos|set-top|\bstb\b|bravia|smartthings|vantiva|altibox|chromecast|power: (on|standby|deep)|art mode/],
+            ['wearable',  /watch|garmin|amazfit|mi band|polar|suunto|withings|fitbit|wearable|wrist/],
+            ['audio',     /airpods|audio|headset|headphone|speaker|sonos|bose|jbl|harman|beats|marshall|zound|jabra|soundcore|earbud|\bbuds\b|\becho\b|\bwh-|\bwf-/],
+            ['vr',        /oculus|quest|meta \//],
+            ['phone',     /iphone|ipad|galaxy|pixel|phone/],
+            ['computer',  /macbook|imac|mac mini|apple mac|windows|laptop|desktop|workstation|computer|surface/],
+            ['sensor',    /ruuvi|xiaomi|esp32|espressif|nordic|flipper|beacon|sensor|thermo|hamina/],
+            ['infra',     /aruba|access point|mesh node/],
+            ['apple',     /apple/],
+            ['google',    /google|android|\bnest\b/],
+            ['samsung',   /samsung/],
+            ['microsoft', /microsoft/],
+            ['sony',      /sony/]
+        ];
+        const ICON_CAT = { 'video-display': 'tv', 'wearable': 'wearable', 'audio-card': 'audio', 'audio-headset': 'audio',
+                           'audio-headphones': 'audio', 'phone': 'phone', 'computer': 'computer' };
+        const ANON_VENDOR = /private|unknown|unregistered|randomi[sz]ed/i;
+        const BRANDS = new Set(['apple', 'google', 'samsung', 'microsoft', 'sony', 'lg', 'meta']);
+
+        const catMemo = new Map();
+        function getCategory(dv) {
+            const intel = (dv.intel || []).join(' ');
+            const key = `${dv.name}|${dv.dtype || ''}|${intel}|${dv.icon || ''}|${dv.vendor}`;
+            const hit = catMemo.get(dv.mac);
+            if (hit && hit.key === key) return hit.cat;
+            const text = [dv.dtype || '', dv.name || '', dv.vendor || '', intel].join(' ').toLowerCase();
+            let cat = null;
+            if (RULES[0][1].test(text)) cat = 'tracker';
+            else if (ICON_CAT[dv.icon]) cat = ICON_CAT[dv.icon];
+            else for (let i = 1; i < RULES.length; i++) { if (RULES[i][1].test(text)) { cat = RULES[i][0]; break; } }
+            // Only truly unidentifiable devices are "anonymous": no advertised name, no vendor,
+            // and no Bluetooth company ID. A named device with a hidden vendor is just "other".
+            if (!cat) {
+                const hasCompany = /\([^)]+\)/.test(dv.mfg || '');
+                cat = (!dv.named && !hasCompany && ANON_VENDOR.test(dv.vendor || '')) ? 'anon' : 'known';
+            }
+            catMemo.set(dv.mac, { key, cat });
+            return cat;
+        }
+        function getDeviceType(dv) { return getCategory(dv); }
+        function getGroupColor(dv) { return (CAT_BY_ID[getCategory(dv)] || CAT_BY_ID.known).color; }
+
+        // Vendor for grouping: the OUI vendor when we have one, else the Bluetooth company
+        // name from the manufacturer data (macOS hides MAC addresses, so this matters there).
+        function vendorKey(dv) {
+            const v = dv.vendor || '';
+            if (v && !ANON_VENDOR.test(v)) return v;
+            const m = /\(([^)]+)\)/.exec(dv.mfg || '');
+            return m ? m[1] : 'Unknown vendor';
         }
 
-        function getGroupColor(dv) {
-            const t = getDeviceType(dv);
-            if(t === 'apple') return '#00f2ff';
-            if(t === 'android') return '#3fb950';
-            if(t === 'samsung') return '#1f6feb';
-            if(t === 'microsoft') return '#9d68dc';
-            if(t === 'sony') return '#ff7b72';
-            if(t === 'meta') return '#d2a8ff';
-            if(t === 'tv') return '#f778ba';
-            if(t === 'audio') return '#f0883e';
-            if(t === 'private') return '#8b949e';
-            return '#f2e05a';
+        // "Anonymous" = no advertised name and nothing better than a generic label. These are
+        // mostly phones / watches rotating their random address every few minutes.
+        const GENERIC_TYPES = /^(apple device|apple nearby device|apple ios\/mac device|apple airdrop|apple findmy network|google fast pair device|google beacon|unknown device|)$/;
+        function isAnon(dv) {
+            if (dv.named) return false;
+            if (getCategory(dv) === 'anon') return true;
+            const t = (dv.dtype || dv.name || '').toLowerCase().replace(/^\[|\]$/g, '').trim();
+            return GENERIC_TYPES.test(t);
         }
 
-        function toggleFilter(filterType) {
-            // Toggle off if clicking the currently active filter
-            activeFilter = (activeFilter === filterType) ? null : filterType;
-            
-            // Dim inactive legend items
-            document.querySelectorAll('#radar-legend .legend-item').forEach(item => {
-                if (!item.hasAttribute('onclick')) return; // Skip "Target Locked"
-                if (activeFilter === null) {
-                    item.classList.remove('dimmed'); item.classList.remove('active');
-                } else {
-                    const match = item.getAttribute('onclick').includes("'" + activeFilter + "'");
-                    item.classList.toggle('dimmed', !match);
-                    item.classList.toggle('active', match);
+        // ================= SEARCH ENGINE =================
+        const FIELD_ALIAS = { name: 'name', n: 'name', mac: 'mac', addr: 'mac', vendor: 'vendor', v: 'vendor',
+                              type: 'type', t: 'type', cat: 'type', is: 'is', intel: 'intel', state: 'intel', tag: 'intel',
+                              mfg: 'mfg', company: 'mfg', uuid: 'uuid', svc: 'uuid', rssi: 'rssi', dbm: 'rssi',
+                              dist: 'dist', d: 'dist', distance: 'dist', seen: 'seen', age: 'seen', tx: 'tx' };
+        const NUMERIC = new Set(['rssi', 'dist', 'seen', 'tx']);
+
+        function parseQuery(q) {
+            const preds = [];
+            const re = /(-?)(?:([a-z]+)(>=|<=|!=|>|<|=|:))?(?:"([^"]*)"|([^\s"]+))/gi;
+            let m;
+            while ((m = re.exec(q)) !== null) {
+                const neg = m[1] === '-';
+                let field = m[2] ? (FIELD_ALIAS[m[2].toLowerCase()] || null) : null;
+                let op = m[3] || null;
+                let val = (m[4] !== undefined ? m[4] : (m[5] || '')).toLowerCase();
+                if (m[2] && !field) {           // unknown "field" (e.g. a MAC fragment like aa:bb): plain text
+                    val = m[0].replace(/^-/, '').replace(/"/g, '').toLowerCase();
+                    op = null;
                 }
-            });
-            
-            lastSortTime = 0; // Force immediate resort
+                if (!val) continue;
+                preds.push({ neg, field, op, raw: val, vals: val.split('|').filter(Boolean) });
+            }
+            return preds;
+        }
+
+        function devHaystack(dv) {
+            const cat = getCategory(dv);
+            return [dv.mac, dv.name, dv.alias, dv.vendor, vendorKey(dv), dv.dtype, dv.mfg, dv.svc_data, dv.uuid_names,
+                    dv.ble_class, dv.appearance, (dv.intel || []).join(' '), cat, CAT_BY_ID[cat] ? CAT_BY_ID[cat].label : '']
+                   .filter(Boolean).join(' ').toLowerCase();
+        }
+
+        function numCmp(x, op, v) {
+            if (x === null || x === undefined || isNaN(x)) return false;
+            switch (op) {
+                case '>': return x > v;   case '<': return x < v;
+                case '>=': return x >= v; case '<=': return x <= v;
+                case '!=': return x !== v; default: return x === v;
+            }
+        }
+
+        function isFlag(dv, flag, nowS) {
+            switch (flag) {
+                case 'named': return !!dv.named;
+                case 'anon': case 'anonymous': return isAnon(dv);
+                case 'new': return dv.firstSeen ? (nowS - dv.firstSeen) < 60 : false;
+                case 'near': case 'close': return dv.distance <= alertThreshold;
+                case 'live': return (nowS - dv.lastSeen) <= 10;
+                case 'stale': return (nowS - dv.lastSeen) > 60;
+                case 'target': case 'locked': return dv.mac === currentTarget;
+                case 'connected': return !!dv.connected;
+                case 'paired': return !!dv.paired;
+                default: return matchType(dv, flag);
+            }
+        }
+
+        function matchType(dv, v) {
+            const cat = getCategory(dv);
+            const label = CAT_BY_ID[cat] ? CAT_BY_ID[cat].label.toLowerCase() : '';
+            if (cat === v || cat.startsWith(v) || label.includes(v)) return true;
+            // brand words also match by maker, so type:apple finds iPhones and Macs too
+            return BRANDS.has(v) && `${vendorKey(dv)} ${dv.mfg || ''} ${dv.name || ''}`.toLowerCase().includes(v);
+        }
+
+        function matchPred(dv, p, hay, nowS) {
+            const f = p.field;
+            let ok;
+            if (f && NUMERIC.has(f)) {
+                const v = parseFloat(p.raw);
+                if (isNaN(v)) return true;  // half-typed number: do not blank the list
+                const x = f === 'rssi' ? dv.rssi : f === 'dist' ? dv.distance : f === 'seen' ? (nowS - dv.lastSeen) : parseFloat(dv.tx);
+                ok = numCmp(x, p.op === ':' ? '=' : p.op, v);
+            } else if (f === 'is') {
+                ok = p.vals.some(v => isFlag(dv, v, nowS));
+            } else if (f === 'type') {
+                ok = p.vals.some(v => matchType(dv, v));
+            } else {
+                let src = null;
+                switch (f) {
+                    case 'name':   src = `${dv.name || ''} ${dv.alias || ''}`; break;
+                    case 'mac':    src = dv.mac || ''; break;
+                    case 'vendor': src = `${dv.vendor || ''} ${vendorKey(dv)}`; break;
+                    case 'intel':  src = (dv.intel || []).join(' '); break;
+                    case 'mfg':    src = dv.mfg || ''; break;
+                    case 'uuid':   src = `${dv.uuid_names || ''} ${dv.svc_data || ''}`; break;
+                }
+                const s = src === null ? hay : src.toLowerCase();
+                ok = p.op === '=' ? p.vals.some(v => s.trim() === v) : p.vals.some(v => s.includes(v));
+            }
+            return p.neg ? !ok : ok;
+        }
+
+        // ================= VIEW PREFERENCES (remembered per browser) =================
+        function loadPref(k, d) { try { const v = localStorage.getItem('st_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
+        function savePref(k, v) { try { localStorage.setItem('st_' + k, JSON.stringify(v)); } catch (e) {} }
+
+        let hideAnon = loadPref('hideAnon', false);
+        let hideStale = loadPref('hideStale', false);
+        let showDetails = loadPref('details', false);
+        let groupMode = loadPref('groupMode', 'type');
+        // Anonymous and generic-Apple groups start collapsed: they are the bulk of a busy room.
+        let collapsed = new Set(loadPref('collapsed', ['type:anon', 'type:apple']));
+        let parsedQuery = [];
+        let currentGroupKeys = [];
+        let lastCatCounts = {};
+        let lastTotal = 0;
+        activeFilters = new Set(loadPref('filters', []));
+
+        function toggleFilter(cat) {
+            if (activeFilters.has(cat)) activeFilters.delete(cat); else activeFilters.add(cat);
+            savePref('filters', [...activeFilters]);
+            lastSortTime = 0;
             updateUI();
         }
+
+        function renderLegend(counts) {
+            const el = document.getElementById('radar-legend');
+            let h = '';
+            CATEGORIES.forEach(c => {
+                const n = counts[c.id] || 0;
+                if (!n && !activeFilters.has(c.id)) return;
+                const cls = activeFilters.size === 0 ? '' : (activeFilters.has(c.id) ? 'active' : 'dimmed');
+                h += `<div class="legend-item ${cls}" data-cat="${c.id}"><span class="dot" style="background:${c.color}"></span> ${c.label} <span class="cnt">${n}</span></div>`;
+            });
+            h += `<div class="legend-item" style="cursor: default;"><span class="dot" style="background:#ff003c; border: 1px solid white;"></span> Target locked</div>`;
+            if (el.innerHTML !== h) el.innerHTML = h;
+        }
+
+        // ================= CONTROLS =================
+        const searchEl = document.getElementById('search');
+        let searchTimer = null;
+        function applySearch() {
+            searchQuery = searchEl.value.trim().toLowerCase();
+            parsedQuery = parseQuery(searchQuery);
+            lastSortTime = 0;
+            updateUI();
+        }
+        searchEl.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(applySearch, 120); });
+        searchEl.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') { searchEl.value = ''; applySearch(); searchEl.blur(); }
+            if (e.key === 'Enter') { clearTimeout(searchTimer); applySearch(); }
+        });
+        document.getElementById('search-clear').onclick = () => { searchEl.value = ''; applySearch(); searchEl.focus(); };
+        document.getElementById('search-help-btn').onclick = () => document.getElementById('search-help').classList.toggle('open');
+        document.getElementById('search-help').addEventListener('click', (e) => {
+            if (e.target.tagName !== 'CODE') return;
+            searchEl.value = (searchEl.value.trim() + ' ' + e.target.textContent).trim();
+            applySearch();
+            searchEl.focus();
+        });
+        document.addEventListener('keydown', (e) => {
+            const tag = document.activeElement ? document.activeElement.tagName : '';
+            if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) { e.preventDefault(); searchEl.focus(); searchEl.select(); }
+        });
+
+        function bindChip(id, getter, setter) {
+            const el = document.getElementById(id);
+            const sync = () => el.classList.toggle('on', getter());
+            el.onclick = () => { setter(!getter()); sync(); lastSortTime = 0; updateUI(); };
+            sync();
+        }
+        bindChip('chip-anon', () => hideAnon, v => { hideAnon = v; savePref('hideAnon', v); });
+        bindChip('chip-stale', () => hideStale, v => { hideStale = v; savePref('hideStale', v); });
+        bindChip('chip-details', () => showDetails, v => { showDetails = v; savePref('details', v); });
+
+        const groupSel = document.getElementById('cfg-group');
+        groupSel.value = groupMode;
+        groupSel.onchange = (e) => { groupMode = e.target.value; savePref('groupMode', groupMode); updateTable(); };
+
+        document.getElementById('radar-legend').addEventListener('click', (e) => {
+            const it = e.target.closest('.legend-item[data-cat]');
+            if (it) toggleFilter(it.dataset.cat);
+        });
+        document.getElementById('grp-expand').onclick = () => {
+            currentGroupKeys.forEach(k => collapsed.delete(groupMode + ':' + k));
+            savePref('collapsed', [...collapsed]); updateTable();
+        };
+        document.getElementById('grp-collapse').onclick = () => {
+            currentGroupKeys.forEach(k => collapsed.add(groupMode + ':' + k));
+            savePref('collapsed', [...collapsed]); updateTable();
+        };
+        if (searchEl.value) { searchQuery = searchEl.value.trim().toLowerCase(); parsedQuery = parseQuery(searchQuery); }
 
         async function exportData() {
             try {
@@ -379,7 +644,15 @@
         const tbody = document.getElementById('device-table');
         tbody.addEventListener('click', (e) => {
             const tr = e.target.closest('tr');
-            if(tr && tr.dataset.mac) { currentTarget = tr.dataset.mac; updateUI(); }
+            if (!tr) return;
+            if (tr.dataset.grp !== undefined) {          // group header: collapse / expand
+                const k = groupMode + ':' + tr.dataset.grp;
+                if (collapsed.has(k)) collapsed.delete(k); else collapsed.add(k);
+                savePref('collapsed', [...collapsed]);
+                updateTable();
+                return;
+            }
+            if (tr.dataset.mac) { currentTarget = tr.dataset.mac; updateUI(); }
         });
         tbody.addEventListener('mouseover', (e) => {
             const tr = e.target.closest('tr');
@@ -402,157 +675,177 @@
             });
         });
 
- function getFilteredDevs() {
+        function getFilteredDevs() {
+            const nowS = Date.now() / 1000;
             let devs = [...globalData];
-            
-            if (activeFilter) {
-                devs = devs.filter(dv => getDeviceType(dv) === activeFilter);
-            }
+            lastTotal = devs.length;
 
-            if(searchQuery) {
-                // 1. Clean the input: replace commas with spaces, and split into individual words
-                const searchTerms = searchQuery.replace(/,/g, ' ').split(/\\s+/).filter(w => w.length > 0);
-                
-                devs = devs.filter(x => {
-                    // 2. Smash all the device's data into one giant lowercase text block
-                    const deviceDataString = [
-                        x.mac, 
-                        x.name, 
-                        x.vendor, 
-                        x.mfg, 
-                        x.svc_data, 
-                        (x.intel ? x.intel.join(" ") : "")
-                    ].join(" ").toLowerCase();
-                    
-                    // 3. Keep the device ONLY if *every* search term is found somewhere in its data
-                    return searchTerms.every(term => deviceDataString.includes(term));
+            // The locked target always stays visible, whatever the filters say.
+            const keep = dv => dv.mac === currentTarget;
+            if (hideAnon) devs = devs.filter(dv => keep(dv) || !isAnon(dv));
+            if (hideStale) devs = devs.filter(dv => keep(dv) || (nowS - dv.lastSeen) <= 60);
+            if (parsedQuery.length) {
+                devs = devs.filter(dv => {
+                    if (keep(dv)) return true;
+                    const hay = devHaystack(dv);
+                    return parsedQuery.every(p => matchPred(dv, p, hay, nowS));
                 });
             }
-            
+
+            // Legend counts reflect search + chips, but not the category filter itself,
+            // so you can see what each category would add before clicking it.
+            const counts = {};
+            devs.forEach(dv => { const c = getCategory(dv); counts[c] = (counts[c] || 0) + 1; });
+            lastCatCounts = counts;
+            if (activeFilters.size) devs = devs.filter(dv => keep(dv) || activeFilters.has(getCategory(dv)));
+
             const now = Date.now();
             const isFrozen = document.getElementById('cfg-freeze') ? document.getElementById('cfg-freeze').checked : false;
+            const byMode = (a, b) => {
+                if (currentSortMode === 'rssi') return b.rssi - a.rssi;
+                if (currentSortMode === 'dist') return a.distance - b.distance;
+                if (currentSortMode === 'name') return String(a.name).localeCompare(String(b.name));
+                if (currentSortMode === 'seen') return b.lastSeen - a.lastSeen;
+                return 0;
+            };
 
-            // ANTI-JUMPING SORT ALGORITHM (Updates every 3 seconds)
+            // Anti-jumping sort: re-rank at most every 3 s so rows do not dance under the cursor.
             if (isFrozen) {
-                devs.sort((a,b) => {
-                    if (a.mac === currentTarget) return -1; 
-                    if (b.mac === currentTarget) return 1;
-                    
-                    let idxA = cachedSortOrder.indexOf(a.mac);
-                    let idxB = cachedSortOrder.indexOf(b.mac);
-                    if(idxA === -1) idxA = 9999;
-                    if(idxB === -1) idxB = 9999;
-                    return idxA - idxB;
+                devs.sort((a, b) => {
+                    let ia = cachedSortOrder.indexOf(a.mac), ib = cachedSortOrder.indexOf(b.mac);
+                    if (ia === -1) ia = 9999; if (ib === -1) ib = 9999;
+                    return ia - ib;
                 });
-            } else if (now - lastSortTime > 3000 || searchQuery.length > 0 || currentSortMode === "name") {
-                devs.sort((a,b) => {
-                    if (a.mac === currentTarget) return -1; 
-                    if (b.mac === currentTarget) return 1;  
-
-                    // 1. DROP DEAD DEVICES TO THE BOTTOM (>120 seconds)
-                    const isDeadA = (now / 1000 - a.lastSeen) > 120;
-                    const isDeadB = (now / 1000 - b.lastSeen) > 120;
-                    if (isDeadA !== isDeadB) return isDeadA ? 1 : -1;
-                    
-                    // 2. NORMAL SORTING FOR ACTIVE DEVICES
-                    if (currentSortMode === "rssi") return b.rssi - a.rssi;
-                    if (currentSortMode === "dist") return a.distance - b.distance;
-                    if (currentSortMode === "name") return a.name.localeCompare(b.name);
-                    return 0;
+            } else if (now - lastSortTime > 3000 || parsedQuery.length > 0 || currentSortMode === 'name') {
+                devs.sort((a, b) => {
+                    const deadA = (now / 1000 - a.lastSeen) > 120, deadB = (now / 1000 - b.lastSeen) > 120;
+                    if (deadA !== deadB) return deadA ? 1 : -1;
+                    return byMode(a, b);
                 });
-                
-                if (searchQuery.length === 0) {
-                    cachedSortOrder = devs.map(d => d.mac);
-                    lastSortTime = now;
-                }
+                if (parsedQuery.length === 0) { cachedSortOrder = devs.map(d => d.mac); lastSortTime = now; }
             } else {
-                devs.sort((a,b) => {
-                    // Keep dead devices at the bottom even during UI cache ticks
-                    const isDeadA = (now / 1000 - a.lastSeen) > 60;
-                    const isDeadB = (now / 1000 - b.lastSeen) > 60;
-                    if (isDeadA !== isDeadB) return isDeadA ? 1 : -1;
-
-                    let idxA = cachedSortOrder.indexOf(a.mac);
-                    let idxB = cachedSortOrder.indexOf(b.mac);
-                    if(idxA === -1) idxA = 9999;
-                    if(idxB === -1) idxB = 9999;
-                    if(idxA === idxB) return b.rssi - a.rssi;
-                    return idxA - idxB;
+                devs.sort((a, b) => {
+                    const deadA = (now / 1000 - a.lastSeen) > 60, deadB = (now / 1000 - b.lastSeen) > 60;
+                    if (deadA !== deadB) return deadA ? 1 : -1;
+                    let ia = cachedSortOrder.indexOf(a.mac), ib = cachedSortOrder.indexOf(b.mac);
+                    if (ia === -1) ia = 9999; if (ib === -1) ib = 9999;
+                    return ia === ib ? b.rssi - a.rssi : ia - ib;
                 });
             }
-            
             return devs;
         }
 
+        function relTime(s) {
+            if (s < 2) return 'now';
+            if (s < 60) return Math.round(s) + 's ago';
+            if (s < 3600) return Math.round(s / 60) + 'm ago';
+            return Math.round(s / 3600) + 'h ago';
+        }
+
+        // Raw telemetry, shown only with "Details" on, or for the locked target.
+        function detailTags(dv) {
+            const t = (style, txt) => `<div class="meta-tag" style="${style}">${txt}</div>`;
+            const e = escEvent;
+            let o = '';
+            if (dv.addr_type && dv.addr_type !== 'N/A') o += t(dv.addr_type === 'public' ? 'color:#ff7b72;' : 'color:#d2a8ff;', '[MAC] ' + e(String(dv.addr_type).toUpperCase()));
+            if (dv.resolved) o += t('color:#ff003c; border:1px solid #ff003c;', '[IRK] TRUE IDENTITY RESOLVED');
+            if (dv.alias && dv.alias !== dv.name) o += t('color:#d2a8ff;', '[ALIAS] ' + e(dv.alias));
+            if (dv.appearance) o += t('color:#8b949e;', '[APP: ' + e(dv.appearance) + ']');
+            if (dv.ble_class) o += t('color:#8b949e;', '[CLASS: ' + e(dv.ble_class) + ']');
+            if (dv.uuid_names) o += t('color:#f0883e;', '[UUIDs] ' + e(dv.uuid_names));
+            if (dv.mfg) o += t('color:#e6edf3;', '[MFG] ' + e(dv.mfg));
+            if (dv.services > 0) o += t('color:#1f6feb;', '[SVC] ' + e(dv.services) + ' UUIDs');
+            if (dv.svc_data) o += t('color:#a5d6ff;', '[SVC DATA] ' + e(dv.svc_data));
+            if (dv.tx !== undefined && dv.tx !== null && dv.tx !== 'N/A') o += t('color:#5cd65c;', '[TX POWER] ' + e(dv.tx) + ' dBm');
+            if (dv.paired) o += t('color:#ff7b72;', '[PAIRED]');
+            if (dv.connected) o += t('color:#5cd65c;', '[CONNECTED]');
+            if (dv.trusted) o += t('color:#f2e05a;', '[TRUSTED]');
+            if (dv.modalias) o += t('color:#8b949e;', '[MOD: ' + e(dv.modalias) + ']');
+            if (dv.legacy) o += t('color:#ff7b72;', '[LEGACY PAIRING]');
+            if (dv.blocked) o += t('color:#ff003c; border:1px solid #ff003c;', '[BLOCKED]');
+            if (dv.svc_resolved) o += t('color:#5cd65c;', '[SVC RESOLVED]');
+            return o ? `<div style="margin-top:4px;">${o}</div>` : '';
+        }
+
+        function rowHTML(dv, nowS) {
+            const e = escEvent;
+            const isT = dv.mac === currentTarget;
+            const isAlert = dv.distance <= alertThreshold;
+            const age = nowS - dv.lastSeen;
+            let cls = 'dev-row';
+            if (isT) cls += ' row-targeted';
+            if (isAlert && !isT) cls += ' row-alert';
+            if (age > 120 && !isT) cls += ' row-dead';
+            const cat = CAT_BY_ID[getCategory(dv)] || CAT_BY_ID.known;
+            const icon = iconMap[dv.icon] || '';
+            const isNew = dv.firstSeen && (nowS - dv.firstSeen) < 60;
+            const sigPct = Math.max(0, Math.min(100, Math.round((dv.rssi + 100) / 60 * 100)));
+            const sigCol = dv.rssi > -60 ? 'var(--green)' : dv.rssi > -80 ? '#f2e05a' : 'var(--alert)';
+            const dtype = dv.dtype && !String(dv.name).toLowerCase().includes(dv.dtype.toLowerCase()) ? ' &middot; ' + e(dv.dtype) : '';
+            const intel = (dv.intel || []).map(tag => `<span class="intel-badge">${e(tag)}</span>`).join('');
+            const vel = dv.velocity || 0;
+            return `<tr class="${cls}" data-mac="${e(dv.mac)}">
+                <td>
+                    <div><span class="cat-dot" style="background:${cat.color};" title="${e(cat.label)}"></span>${icon ? icon + ' ' : ''}<span class="dev-name">${e(dv.name)}</span>${isAlert ? '<span class="alert-badge">PROXIMITY</span>' : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}</div>
+                    <div class="dev-sub">${e(vendorKey(dv))}${dtype} &middot; <span class="mono">${e(dv.mac)}</span> &middot; ${relTime(age)}</div>
+                    ${intel ? `<div>${intel}</div>` : ''}
+                    ${(showDetails || isT) ? detailTags(dv) : ''}
+                </td>
+                <td>
+                    <span style="font-family:monospace; font-weight:bold; font-size:1.1rem;">${e(dv.rssi)}</span>
+                    <small class="${vel > 0 ? 'vel-pos' : 'vel-neg'}" style="font-size:0.85rem;"> ${vel > 0 ? '+' : ''}${e(vel)}</small>
+                    <div class="sig-bar"><span style="width:${sigPct}%; background:${sigCol};"></span></div>
+                </td>
+                <td><b style="font-size:1.1rem; color:${isAlert ? 'var(--alert)' : 'white'};">${e(dv.distance)}m</b></td>
+            </tr>`;
+        }
+
+        function groupHeader(key, label, color, items, nowS) {
+            const open = !collapsed.has(groupMode + ':' + key);
+            const best = Math.max(...items.map(d => d.rssi));
+            const near = Math.min(...items.map(d => d.distance));
+            const live = items.filter(d => (nowS - d.lastSeen) <= 10).length;
+            return `<tr class="grp-hdr${open ? ' open' : ''}" data-grp="${escEvent(key)}"><td colspan="3">
+                <span class="chev"></span><span class="cat-dot" style="background:${color}; margin-left:8px;"></span><span class="grp-name">${escEvent(label)}</span><span class="grp-cnt">${items.length}</span>
+                <span class="grp-meta">${live} live &middot; best ${best} dBm &middot; nearest ${near} m</span></td></tr>`;
+        }
+
         function updateTable() {
-            let devs = getFilteredDevs();
+            const devs = getFilteredDevs();
+            const nowS = Date.now() / 1000;
             let h = '';
-            devs.forEach(dv => {
-                const isT = dv.mac === currentTarget;
-                const isAlert = dv.distance <= alertThreshold;
-                
-                const age = (Date.now() / 1000) - dv.lastSeen;
-                const isDead = age > 120; 
-                
-                let rowClass = isT ? 'row-targeted' : '';
-                if(isAlert && !isT) rowClass += ' row-alert';
-                if(isDead && !isT) rowClass += ' row-dead';
-                
-                const vClass = dv.velocity > 0 ? 'vel-pos' : 'vel-neg';
-                
-                // Deep Kernel Telemetry UI Assembly
-                let typeColor = dv.addr_type === 'public' ? 'color:#ff7b72;' : 'color:#d2a8ff;';
-                let typeTag = dv.addr_type !== "N/A" ? `<div class="meta-tag" style="${typeColor}">[MAC] ${dv.addr_type.toUpperCase()}</div>` : '';
-                let irkTag = dv.resolved ? `<div class="meta-tag" style="color:#ff003c; border: 1px solid #ff003c;">[IRK] TRUE IDENTITY RESOLVED</div>` : '';
-                
-                let aliasTag = dv.alias && dv.alias !== dv.name ? `<div class="meta-tag" style="color:#d2a8ff;">[ALIAS] ${dv.alias}</div>` : '';
-                let classTag = dv.ble_class ? `<div class="meta-tag" style="color:#8b949e;">[CLASS: ${dv.ble_class}]</div>` : '';
-                
-                let dispIcon = iconMap[dv.icon] || dv.icon;
-                let iconTag = dv.icon ? `<div class="meta-tag" style="color:#e6edf3; font-size:1rem; border:none; padding:0;">${dispIcon}</div>` : '';
-                
-                let appTag = dv.appearance ? `<div class="meta-tag" style="color:#8b949e;">[APP: ${dv.appearance}]</div>` : '';
-                let uuidTag = dv.uuid_names ? `<div class="meta-tag" style="color:#f0883e;">[UUIDs] ${dv.uuid_names}</div>` : '';
-                let mfgTag = dv.mfg ? `<div class="meta-tag" style="color:#e6edf3;">[MFG] ${dv.mfg}</div>` : '';
-                let svcTag = dv.services > 0 ? `<div class="meta-tag" style="color:#1f6feb;">[SVC] ${dv.services} UUIDs</div>` : '';
-                let svcDataTag = dv.svc_data ? `<div class="meta-tag" style="color:#a5d6ff;">[SVC DATA] ${dv.svc_data}</div>` : '';
-                let txTag = dv.tx !== "N/A" ? `<div class="meta-tag" style="color:#5cd65c;">[TX POWER] ${dv.tx} dBm</div>` : '';
-                
-                let pairedTag = dv.paired ? `<div class="meta-tag" style="color:#ff7b72;">[PAIRED]</div>` : '';
-                let connTag = dv.connected ? `<div class="meta-tag" style="color:#5cd65c;">[CONNECTED]</div>` : '';
-                let trustTag = dv.trusted ? `<div class="meta-tag" style="color:#f2e05a;">[TRUSTED]</div>` : '';
-                let modTag = dv.modalias ? `<div class="meta-tag" style="color:#8b949e;">[MOD: ${dv.modalias}]</div>` : '';
-                let legTag = dv.legacy ? `<div class="meta-tag" style="color:#ff7b72;">[LEGACY PAIRING]</div>` : '';
-                let blockTag = dv.blocked ? `<div class="meta-tag" style="color:#ff003c; border: 1px solid #ff003c;">[BLOCKED]</div>` : '';
-                let svcResTag = dv.svc_resolved ? `<div class="meta-tag" style="color:#5cd65c;">[SVC RESOLVED]</div>` : '';
-                
-let alertTag = isAlert ? `<span class="alert-badge">PROXIMITY</span>` : '';
 
-                let intelHTML = '';
-                if (dv.intel && dv.intel.length > 0) {
-                    dv.intel.forEach(tag => {
-                        intelHTML += `<div class="meta-tag" style="background:var(--accent); color:white; font-weight:bold; border:1px solid white; box-shadow: 0 0 8px rgba(255,0,60,0.6);">🚨 ${tag}</div>`;
-                    });
-                }
+            const target = devs.find(d => d.mac === currentTarget);
+            if (target) h += `<tr class="grp-hdr pin-hdr"><td colspan="3">LOCKED TARGET</td></tr>` + rowHTML(target, nowS);
+            const rest = devs.filter(d => d.mac !== currentTarget);
 
-                h += `<tr class="${rowClass}" data-mac="${dv.mac}">
-                    <td>
-                        <b style="color:white; font-size:1.15rem;">${iconTag} ${dv.name}</b> ${alertTag}
-                        <span class="mac-label">${dv.mac}</span>
-                        <small style="color:var(--sub); display:block; margin-bottom: 8px; font-size:0.9rem;">${dv.vendor}</small>
-                        
-                        ${intelHTML}
-                        
-                        ${typeTag} ${irkTag} ${aliasTag} ${appTag} ${classTag} ${uuidTag} ${mfgTag} ${svcTag} ${svcDataTag} ${txTag} ${pairedTag} ${connTag} ${trustTag} ${modTag} ${legTag} ${blockTag} ${svcResTag}
-                    </td>
-                    <td>
-                        <span style="font-family:monospace; font-weight:bold; font-size:1.25rem;">${dv.rssi}</span><br>
-                        <small class="${vClass}" style="font-size:1rem;">${dv.velocity > 0 ? '▲' : '▼'} ${Math.abs(dv.velocity)}</small>
-                    </td>
-                    <td><b style="font-size:1.25rem; color:${isAlert ? 'var(--alert)' : 'white'};">${dv.distance}m</b></td>
-                </tr>`;
-            });
+            currentGroupKeys = [];
+            if (groupMode === 'none') {
+                rest.forEach(dv => { h += rowHTML(dv, nowS); });
+            } else {
+                const groups = new Map();
+                rest.forEach(dv => {
+                    const key = groupMode === 'vendor' ? vendorKey(dv) : getCategory(dv);
+                    if (!groups.has(key)) groups.set(key, []);
+                    groups.get(key).push(dv);
+                });
+                const keys = [...groups.keys()];
+                if (groupMode === 'type') keys.sort((a, b) => (CAT_ORDER[a] ?? 99) - (CAT_ORDER[b] ?? 99));
+                else keys.sort((a, b) => groups.get(b).length - groups.get(a).length || a.localeCompare(b));
+                keys.forEach(key => {
+                    const items = groups.get(key);
+                    const cat = groupMode === 'type' ? (CAT_BY_ID[key] || CAT_BY_ID.known) : null;
+                    h += groupHeader(key, cat ? cat.label : key, cat ? cat.color : '#8b949e', items, nowS);
+                    if (!collapsed.has(groupMode + ':' + key)) items.forEach(dv => { h += rowHTML(dv, nowS); });
+                    currentGroupKeys.push(key);
+                });
+            }
+
+            if (!h) h = `<tr><td colspan="3" style="color:var(--sub); text-align:center; padding:30px;">${globalData.length ? 'No devices match the current search or filters.' : 'Listening... devices will appear here.'}</td></tr>`;
             tbody.innerHTML = h;
+            renderLegend(lastCatCounts);
+            const cnt = document.getElementById('list-count');
+            if (cnt) cnt.textContent = `Showing ${devs.length} of ${lastTotal} devices` + (groupMode !== 'none' ? ` in ${currentGroupKeys.length} groups` : '');
         }
 
         function updateHUD() {
