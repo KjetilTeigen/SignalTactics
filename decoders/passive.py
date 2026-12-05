@@ -17,6 +17,13 @@ from st_vendor import get_vendor
 from st_utils import parse_cod, parse_uuids
 from . import registry as decoder_registry
 
+# Per-address memory the decoders need between packets (e.g. when a Samsung TV
+# last showed "screen on"). Kept here, never in the scanner's device table:
+# writing a partial record into that table makes the scanner think the device
+# already exists and skip building it, which breaks every later packet.
+_LAST_ACTIVE = {}
+_LAST_ACTIVE_MAX = 5000
+
 
 def decode(device, adv, addr, shared_devices):
     # 2. Extract best possible name for decoding logic
@@ -71,14 +78,16 @@ def decode(device, adv, addr, shared_devices):
                             
                             # 1. If we see "20", the TV is definitely ON. Record the timestamp.
                             if state_byte == "20": 
-                                shared_devices.setdefault(addr, {})['last_active'] = current_time
+                                if len(_LAST_ACTIVE) >= _LAST_ACTIVE_MAX:
+                                    _LAST_ACTIVE.clear()
+                                _LAST_ACTIVE[addr] = current_time
                                 intel_tags.append("STATUS: SCREEN ON / ACTIVE")
                                 extra_tag = " [ACTIVE]"
                             
                             # 2. If we see "01" (Art Mode/Standby)...
                             elif state_byte == "01": 
                                 # Check if the TV was just recently "Active" (within the last 2 minutes)
-                                last_active = shared_devices.get(addr, {}).get('last_active', 0)
+                                last_active = _LAST_ACTIVE.get(addr, 0)
                                 
                                 if (current_time - last_active) < 120:
                                     # It's multiplexing! Ignore the 01 and keep the Active tag.

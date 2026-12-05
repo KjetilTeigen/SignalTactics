@@ -102,7 +102,10 @@ def master_telemetry_callback(device, adv):
 
     tx_power = adv.tx_power if adv.tx_power is not None else dbus_props.get("TxPower", "N/A")
 
-    if addr not in SHARED_DEVICES:
+    if addr not in SHARED_DEVICES or "mac" not in SHARED_DEVICES[addr]:
+        # Also repairs a partial record (anything without "mac") instead of
+        # trusting it: fill in every missing field, keep what is already there.
+        _partial = SHARED_DEVICES.get(addr) or {}
         SHARED_DEVICES[addr] = {
             "mac": addr, "name": "Unknown Device", "vendor": vendor_name, "first_seen": time.time(), "dtype": "", "named": False,
             "kf": KalmanFilter(), "history": [], "last_seen": time.time(),
@@ -113,6 +116,7 @@ def master_telemetry_callback(device, adv):
             "blocked": blocked, "svc_resolved": svc_resolved, "uuid_names": uuid_names,
             "intel": intel_tags 
         }
+        SHARED_DEVICES[addr].update(_partial)
     
     dev = SHARED_DEVICES[addr]
     old_rssi = dev.get("rssi", rssi)
@@ -528,37 +532,57 @@ async def handle_data(request):
     PURGE_THRESHOLD = 300 
     
     for mac, dev in list(SHARED_DEVICES.items()):
-        if (current_time - dev["last_seen"]) > PURGE_THRESHOLD:
+        if (current_time - dev.get("last_seen", 0)) > PURGE_THRESHOLD:
             del SHARED_DEVICES[mac]
             continue
+        try:
+            active[mac] = device_payload(mac, dev)
+        except Exception as exc:
+            # One malformed record (e.g. from an old export) must never take
+            # down the whole feed. Report it once and leave it out.
+            if mac not in _BAD_RECORDS:
+                _BAD_RECORDS.add(mac)
+                print(f"[!] Skipping malformed device record {mac}: {exc!r}")
 
-        active[mac] = {
-            "mac": dev["mac"], "name": dev["name"], "vendor": dev["vendor"],
-            "rssi": dev["rssi"], "distance": dev["distance"], 
-            "history": dev["history"], "velocity": dev["velocity"],
-            "lastSeen": dev["last_seen"], "mfg": dev["mfg"], "firstSeen": dev.get("first_seen", dev["last_seen"]), "dtype": dev.get("dtype", ""), "named": dev.get("named", False), "state": dev.get("_state_tag", ""),
-            "tx": dev["tx"], "services": dev["services"], "svc_data": dev["svc_data"],
-            "addr_type": dev.get("addr_type", "N/A"), "resolved": dev.get("resolved", False), "icon": dev.get("icon", ""),
-            "appearance": dev.get("appearance", ""), "paired": dev.get("paired", False), 
-            "connected": dev.get("connected", False), "trusted": dev.get("trusted", False), "modalias": dev.get("modalias", ""),
-            "alias": dev.get("alias", ""), "ble_class": dev.get("ble_class", ""), "legacy": dev.get("legacy", False),
-            "blocked": dev.get("blocked", False), "svc_resolved": dev.get("svc_resolved", False), "uuid_names": dev.get("uuid_names", ""),
-            "intel": dev.get("intel", []),
-            "gatt_data": dev.get("gatt_data", [])
-        }
-    return web.json_response({
-        "status": SYSTEM_STATUS, 
-        "devices": active, 
-        "serverTime": current_time,
+    return web.json_response(_data_response(active))
+
+
+_BAD_RECORDS = set()
+
+
+def device_payload(mac, dev):
+    """One device as the UI expects it. Missing fields get safe defaults."""
+    g = dev.get
+    last_seen = g("last_seen", time.time())
+    return {
+        "mac": g("mac", mac), "name": g("name", "Unknown Device"), "vendor": g("vendor", "Unknown"),
+        "rssi": g("rssi", -100), "distance": g("distance", 0), "history": g("history", []),
+        "velocity": g("velocity", 0), "lastSeen": last_seen, "mfg": g("mfg", ""),
+        "firstSeen": g("first_seen", last_seen), "dtype": g("dtype", ""), "named": g("named", False),
+        "state": g("_state_tag", ""), "tx": g("tx", "N/A"), "services": g("services", 0),
+        "svc_data": g("svc_data", ""), "addr_type": g("addr_type", "N/A"), "resolved": g("resolved", False),
+        "icon": g("icon", ""), "appearance": g("appearance", ""), "paired": g("paired", False),
+        "connected": g("connected", False), "trusted": g("trusted", False), "modalias": g("modalias", ""),
+        "alias": g("alias", ""), "ble_class": g("ble_class", ""), "legacy": g("legacy", False),
+        "blocked": g("blocked", False), "svc_resolved": g("svc_resolved", False),
+        "uuid_names": g("uuid_names", ""), "intel": g("intel", []), "gatt_data": g("gatt_data", []),
+    }
+
+
+def _data_response(active):
+    return {
+        "status": SYSTEM_STATUS,
+        "devices": active,
+        "serverTime": time.time(),
         "events": EVENTS[-60:],
         "stats": {"seen_total": len(SESSION_SEEN), "named_total": len(SESSION_NAMED), "since": SESSION_START},
         "config": {
-            "alertThreshold": APP_CONFIG["alert_threshold"], 
+            "alertThreshold": APP_CONFIG["alert_threshold"],
             "adapters": ", ".join(APP_CONFIG["adapters"]),
             "engine": APP_CONFIG.get("engine_mode", "LIVE"),
             "activeScan": APP_CONFIG.get("active_scan", False)
         }
-    })
+    }
 
 async def handle_restart_bt(request):
     global SYSTEM_STATUS, active_scanner_tasks
