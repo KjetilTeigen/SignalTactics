@@ -82,7 +82,7 @@
         .list-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; font-size: 0.78rem; color: var(--sub); border-bottom: 1px solid var(--border); flex-shrink: 0; }
         .list-toolbar a { color: var(--sub); cursor: pointer; text-decoration: underline; margin-left: 12px; }
         .list-toolbar a:hover { color: white; }
-        tr.grp-hdr td { background: #11161f; padding: 7px 10px; font-size: 0.8rem; color: var(--text); position: sticky; top: 40px; z-index: 4; border-bottom: 1px solid var(--border); }
+        tr.grp-hdr td { background: #11161f; padding: 7px 10px; font-size: 0.8rem; color: var(--text); position: sticky; top: var(--th-h, 40px); z-index: 4; box-shadow: inset 0 -1px 0 var(--border); }
         tr.grp-hdr:hover td { background: #1a202a; }
         tr.pin-hdr td { background: rgba(255,0,60,0.14); color: var(--accent); font-weight: bold; letter-spacing: 1px; cursor: default; }
         .grp-name { font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; margin: 0 6px; }
@@ -99,6 +99,15 @@
         .cat-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
         .sig-bar { height: 4px; background: #242b38; border-radius: 2px; margin-top: 5px; overflow: hidden; }
         .sig-bar > span { display: block; height: 100%; border-radius: 2px; }
+        body.wide .main { display: none; }
+        body.wide .right-panel { flex: 1; width: auto; }
+        .stats-strip { display: none; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 1px; background: var(--border); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+        body.wide .stats-strip { display: grid; }
+        .stat { background: var(--panel); padding: 9px 14px; }
+        .stat .v { font-size: 1.2rem; font-weight: bold; color: white; font-family: monospace; }
+        .stat .l { font-size: 0.68rem; color: var(--sub); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 2px; }
+        td.state-cell .intel-badge { margin-top: 0; }
+        th { border-bottom: none; box-shadow: inset 0 -1px 0 var(--border); }
         .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
         .radar-zoom { position: absolute; top: 16px; left: 16px; z-index: 20; display: flex; align-items: center; gap: 6px; background: rgba(13,17,23,0.72); backdrop-filter: blur(4px); padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
         .zoom-label { font-size: 0.65rem; color: var(--sub); letter-spacing: 1px; margin-right: 2px; }
@@ -132,8 +141,8 @@
             <input type="range" id="cfg-thresh" min="0.1" max="25" step="0.1" style="width: 100%; margin-bottom: 15px;">
             
             <button id="btn-apply-cfg" style="background: #1f6feb; border-color: #1f6feb; margin-bottom: 0;">APPLY</button>
-            <button id="btn-active-burst" style="background: #f0883e; border: none; margin-top: 10px; color: #0b0e14; font-weight: bold;">🔥 15s ACTIVE BURST</button>
-            <button id="btn-restart-bt" style="background: var(--alert); border: none; margin-top: 10px;">⚠️ RESTART BLUEZ</button>
+            <button id="btn-active-burst" style="background: #f0883e; border: none; margin-top: 10px; color: #0b0e14; font-weight: bold;">15s ACTIVE BURST</button>
+            <button id="btn-restart-bt" style="background: var(--alert); border: none; margin-top: 10px;">RESTART BLUEZ</button>
         </div>
 
         <div class="search-wrap">
@@ -225,18 +234,15 @@
                 <div>Max: <strong id="stat-max">--</strong></div>
             </div>
         </div>
+        <div class="stats-strip" id="stats-strip"></div>
         <div class="list-toolbar">
             <span id="list-count">--</span>
-            <span><a id="grp-expand">Expand all</a><a id="grp-collapse">Collapse all</a></span>
+            <span><a id="toggle-radar">Hide radar</a><a id="grp-expand">Expand all</a><a id="grp-collapse">Collapse all</a></span>
         </div>
         <div class="table-wrap">
             <table>
-                <colgroup>
-                    <col style="width: 58%;">
-                    <col style="width: 22%;">
-                    <col style="width: 20%;">
-                </colgroup>
-                <thead><tr><th>DEVICE</th><th>RSSI</th><th>DIST</th></tr></thead>
+                <colgroup id="list-cols"></colgroup>
+                <thead id="list-head"></thead>
                 <tbody id="device-table"></tbody>
             </table>
         </div>
@@ -318,7 +324,7 @@
             
             btn.disabled = true;
             let timeLeft = 15;
-            btn.innerText = `🔥 BURSTING... (${timeLeft}s)`;
+            btn.innerText = `BURSTING... (${timeLeft}s)`;
             btn.style.opacity = "0.7";
             
             await fetch('/api/active_burst', { method: 'POST' });
@@ -326,11 +332,11 @@
             const timer = setInterval(() => {
                 timeLeft--;
                 if (timeLeft > 0) {
-                    btn.innerText = `🔥 BURSTING... (${timeLeft}s)`;
+                    btn.innerText = `BURSTING... (${timeLeft}s)`;
                 } else {
                     clearInterval(timer);
                     btn.disabled = false;
-                    btn.innerText = "🔥 15s ACTIVE BURST";
+                    btn.innerText = "15s ACTIVE BURST";
                     btn.style.opacity = "1";
                 }
             }, 1000);
@@ -614,6 +620,78 @@
         };
         if (searchEl.value) { searchQuery = searchEl.value.trim().toLowerCase(); parsedQuery = parseQuery(searchQuery); }
 
+        // ================= LAYOUT: radar + list, or a wide list with more columns =================
+        let wideMode = loadPref('wide', false);
+        let sessionStats = null;
+        function cols() { return wideMode ? 7 : 3; }
+
+        function renderTableHead() {
+            const colsEl = document.getElementById('list-cols');
+            const headEl = document.getElementById('list-head');
+            if (wideMode) {
+                colsEl.innerHTML = '<col style="width:27%;"><col style="width:14%;"><col style="width:23%;"><col style="width:11%;"><col style="width:8%;"><col style="width:8%;"><col style="width:9%;">';
+                headEl.innerHTML = '<tr><th>DEVICE</th><th>TYPE</th><th>STATE</th><th>RSSI</th><th>DIST</th><th>HEARD</th><th>FIRST SEEN</th></tr>';
+            } else {
+                colsEl.innerHTML = '<col style="width:58%;"><col style="width:22%;"><col style="width:20%;">';
+                headEl.innerHTML = '<tr><th>DEVICE</th><th>RSSI</th><th>DIST</th></tr>';
+            }
+            // Pin group headers exactly under the column header, whatever its rendered height.
+            requestAnimationFrame(() => {
+                const th = headEl.querySelector('th');
+                if (th) document.documentElement.style.setProperty('--th-h', th.getBoundingClientRect().height + 'px');
+            });
+        }
+
+        function setLayoutChrome() {
+            document.body.classList.toggle('wide', wideMode);
+            document.getElementById('toggle-radar').textContent = wideMode ? 'Show radar' : 'Hide radar';
+            renderTableHead();
+        }
+
+        document.getElementById('toggle-radar').onclick = () => {
+            wideMode = !wideMode;
+            savePref('wide', wideMode);
+            setLayoutChrome();
+            // Plotly needs a resize after its container was hidden or changed width.
+            setTimeout(() => {
+                try { if (!wideMode) Plotly.Plots.resize('radar-ui'); } catch (e) {}
+                try { Plotly.Plots.resize('trend-box'); } catch (e) {}
+                updateUI();
+            }, 60);
+        };
+        setLayoutChrome();
+
+        function fmtDur(s) {
+            s = Math.max(0, Math.round(s));
+            const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+            return h ? `${h}h ${m}m` : m ? `${m}m` : `${s}s`;
+        }
+
+        // Session statistics, shown in the wide layout.
+        function renderStats() {
+            const el = document.getElementById('stats-strip');
+            if (!el || !wideMode) return;
+            const nowS = Date.now() / 1000;
+            const st = sessionStats || {};
+            const tiles = [
+                ['Live now', globalData.filter(d => (nowS - d.lastSeen) <= 10).length],
+                ['In view', globalData.length],
+                ['Named in view', globalData.filter(d => d.named).length],
+                ['New (5 min)', globalData.filter(d => d.firstSeen && (nowS - d.firstSeen) < 300).length],
+                ['Addresses this session', st.seen_total !== undefined ? st.seen_total : '-'],
+                ['Named this session', st.named_total !== undefined ? st.named_total : '-'],
+                ['Session time', st.since ? fmtDur(nowS - st.since) : '-']
+            ];
+            const h = tiles.map(([l, v]) => `<div class="stat"><div class="v">${escEvent(v)}</div><div class="l">${l}</div></div>`).join('');
+            if (el.innerHTML !== h) el.innerHTML = h;
+        }
+
+        // BlueZ only exists on Linux; the restart button is meaningless elsewhere.
+        if (HOST_LABEL === 'macOS' || HOST_LABEL === 'Windows') {
+            const rb = document.getElementById('btn-restart-bt');
+            if (rb) rb.style.display = 'none';
+        }
+
         async function exportData() {
             try {
                 const r = await fetch('/api/export');
@@ -781,22 +859,34 @@
             const isNew = dv.firstSeen && (nowS - dv.firstSeen) < 60;
             const sigPct = Math.max(0, Math.min(100, Math.round((dv.rssi + 100) / 60 * 100)));
             const sigCol = dv.rssi > -60 ? 'var(--green)' : dv.rssi > -80 ? '#f2e05a' : 'var(--alert)';
-            const dtype = dv.dtype && !String(dv.name).toLowerCase().includes(dv.dtype.toLowerCase()) ? ' &middot; ' + e(dv.dtype) : '';
             const intel = (dv.intel || []).map(tag => `<span class="intel-badge">${e(tag)}</span>`).join('');
             const vel = dv.velocity || 0;
-            return `<tr class="${cls}" data-mac="${e(dv.mac)}">
-                <td>
-                    <div><span class="cat-dot" style="background:${cat.color};" title="${e(cat.label)}"></span>${icon ? icon + ' ' : ''}<span class="dev-name">${e(dv.name)}</span>${isAlert ? '<span class="alert-badge">PROXIMITY</span>' : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}</div>
-                    <div class="dev-sub">${e(vendorKey(dv))}${dtype} &middot; <span class="mono">${e(dv.mac)}</span> &middot; ${relTime(age)}</div>
-                    ${intel ? `<div>${intel}</div>` : ''}
-                    ${(showDetails || isT) ? detailTags(dv) : ''}
-                </td>
-                <td>
+            const details = (showDetails || isT) ? detailTags(dv) : '';
+            const nameLine = `<div><span class="cat-dot" style="background:${cat.color};" title="${e(cat.label)}"></span>${icon ? icon + ' ' : ''}<span class="dev-name">${e(dv.name)}</span>${isAlert ? '<span class="alert-badge">PROXIMITY</span>' : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}</div>`;
+            const sigCell = `<td>
                     <span style="font-family:monospace; font-weight:bold; font-size:1.1rem;">${e(dv.rssi)}</span>
                     <small class="${vel > 0 ? 'vel-pos' : 'vel-neg'}" style="font-size:0.85rem;"> ${vel > 0 ? '+' : ''}${e(vel)}</small>
                     <div class="sig-bar"><span style="width:${sigPct}%; background:${sigCol};"></span></div>
-                </td>
-                <td><b style="font-size:1.1rem; color:${isAlert ? 'var(--alert)' : 'white'};">${e(dv.distance)}m</b></td>
+                </td>`;
+            const distCell = `<td><b style="font-size:1.1rem; color:${isAlert ? 'var(--alert)' : 'white'};">${e(dv.distance)}m</b></td>`;
+
+            if (wideMode) {
+                return `<tr class="${cls}" data-mac="${e(dv.mac)}">
+                    <td>${nameLine}<div class="dev-sub">${e(vendorKey(dv))} &middot; <span class="mono">${e(dv.mac)}</span></div>${details}</td>
+                    <td><span class="cat-dot" style="background:${cat.color};"></span>${e(cat.label)}${dv.dtype ? `<div class="dev-sub">${e(dv.dtype)}</div>` : ''}</td>
+                    <td class="state-cell">${intel || '<span class="dev-sub">-</span>'}</td>
+                    ${sigCell}${distCell}
+                    <td class="dev-sub">${relTime(age)}</td>
+                    <td class="dev-sub">${dv.firstSeen ? relTime(nowS - dv.firstSeen) : '-'}</td>
+                </tr>`;
+            }
+            const dtype = dv.dtype && !String(dv.name).toLowerCase().includes(dv.dtype.toLowerCase()) ? ' &middot; ' + e(dv.dtype) : '';
+            return `<tr class="${cls}" data-mac="${e(dv.mac)}">
+                <td>${nameLine}
+                    <div class="dev-sub">${e(vendorKey(dv))}${dtype} &middot; <span class="mono">${e(dv.mac)}</span> &middot; ${relTime(age)}</div>
+                    ${intel ? `<div>${intel}</div>` : ''}
+                    ${details}
+                </td>${sigCell}${distCell}
             </tr>`;
         }
 
@@ -805,7 +895,7 @@
             const best = Math.max(...items.map(d => d.rssi));
             const near = Math.min(...items.map(d => d.distance));
             const live = items.filter(d => (nowS - d.lastSeen) <= 10).length;
-            return `<tr class="grp-hdr${open ? ' open' : ''}" data-grp="${escEvent(key)}"><td colspan="3">
+            return `<tr class="grp-hdr${open ? ' open' : ''}" data-grp="${escEvent(key)}"><td colspan="${cols()}">
                 <span class="chev"></span><span class="cat-dot" style="background:${color}; margin-left:8px;"></span><span class="grp-name">${escEvent(label)}</span><span class="grp-cnt">${items.length}</span>
                 <span class="grp-meta">${live} live &middot; best ${best} dBm &middot; nearest ${near} m</span></td></tr>`;
         }
@@ -816,7 +906,7 @@
             let h = '';
 
             const target = devs.find(d => d.mac === currentTarget);
-            if (target) h += `<tr class="grp-hdr pin-hdr"><td colspan="3">LOCKED TARGET</td></tr>` + rowHTML(target, nowS);
+            if (target) h += `<tr class="grp-hdr pin-hdr"><td colspan="${cols()}">LOCKED TARGET</td></tr>` + rowHTML(target, nowS);
             const rest = devs.filter(d => d.mac !== currentTarget);
 
             currentGroupKeys = [];
@@ -841,9 +931,10 @@
                 });
             }
 
-            if (!h) h = `<tr><td colspan="3" style="color:var(--sub); text-align:center; padding:30px;">${globalData.length ? 'No devices match the current search or filters.' : 'Listening... devices will appear here.'}</td></tr>`;
+            if (!h) h = `<tr><td colspan="${cols()}" style="color:var(--sub); text-align:center; padding:30px;">${globalData.length ? 'No devices match the current search or filters.' : 'Listening... devices will appear here.'}</td></tr>`;
             tbody.innerHTML = h;
             renderLegend(lastCatCounts);
+            renderStats();
             const cnt = document.getElementById('list-count');
             if (cnt) cnt.textContent = `Showing ${devs.length} of ${lastTotal} devices` + (groupMode !== 'none' ? ` in ${currentGroupKeys.length} groups` : '');
         }
@@ -921,6 +1012,7 @@
         }
 
         function updateRadar() {
+            if (wideMode) return;   // radar hidden in wide layout
             let devs = getFilteredDevs();
             const maxDist = devs.length ? Math.max(...devs.map(x=>x.distance)) : 0;
             let maxR = radarZoom ? radarZoom : niceCeil(maxDist);
@@ -1042,6 +1134,7 @@
                     configLoaded = true;
                 }
                 globalData = Object.values(d.devices);
+                sessionStats = d.stats || null;
                 renderEvents(d.events);
                 updateUI();
             } catch(e) { console.error(e); }

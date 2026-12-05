@@ -61,10 +61,10 @@ The scanner is still a bit crude and under active development, but it already wo
 | Platform | LIVE scan | GHOST raw HCI | Notes |
 | :--- | :---: | :---: | :--- |
 | **Windows** | ✅ | - | Tested. |
-| **Linux / WLAN Pi** | ✅ | ✅ | The intended "always-on sensor" home. GHOST mode is Linux-only. |
+| **Linux / WLAN Pi** | ✅ | ✅ | Tested and working on a WLAN Pi with an Intel BE200. The intended "always-on sensor" home; GHOST mode is Linux-only. |
 | **macOS** | ✅ | - | Tested and working (via CoreBluetooth; GHOST auto-falls back to LIVE). |
 
-> **Status, honestly:** Tested and running on **Windows and macOS**. The WLAN Pi path is implemented but not fully shaken out yet. If you run it on a Pi, please open an issue with how it went, good or bad.
+> **Status, honestly:** Tested and running on **Windows, macOS and a WLAN Pi** (Intel BE200). Install the requirements and it just works. Running it on other hardware or Bluetooth adapters? Please test it and open an issue with how it went, good or bad, so we can add it to this table.
 
 ## 🚀 Quick start
 
@@ -117,7 +117,7 @@ The search box understands a small query language. Press `/` to jump to it and `
 | `rssi>-70`, `dist<2`, `seen<30` | by signal, distance, or seconds since last heard |
 | `is:new`, `is:near`, `is:named`, `-is:anon` | by flag; a leading `-` excludes |
 
-**Hide anonymous** drops rotating and unidentifiable addresses, **Hide stale** drops anything not heard for 60 seconds, and **Details** shows the raw telemetry (manufacturer data, UUIDs, service data) on every row. Group by type, by vendor, or not at all. Your view settings are remembered in the browser.
+**Hide anonymous** drops rotating and unidentifiable addresses, **Hide stale** drops anything not heard for 60 seconds, and **Details** shows the raw telemetry (manufacturer data, UUIDs, service data) on every row. Group by type, by vendor, or not at all. Click **Hide radar** for a full-width list with extra columns (type, decoded state, last heard, first seen) and live session statistics: devices heard right now, new in the last five minutes, and every address and named device seen this session. Your view settings are remembered in the browser.
 
 ## 🔬 How the decoding works
 
@@ -175,13 +175,14 @@ This project is for curiosity, home automation, device inventory and learning ho
 - [x] Drop-in decoder registry so new decoders are pluggable
 - [x] Auto-detect and show the host (macOS / Windows / WLAN Pi)
 - [x] Runs on macOS
-- [ ] Shake out and document the WLAN Pi deployment path
+- [x] Runs on a WLAN Pi (tested with an Intel BE200)
 - [ ] Grow the decoder library with community captures (see `docs/DECODER_SOURCES.md`)
 - [ ] Support the BTHome open sensor standard in one decoder
 - [x] A "bip bip" proximity finder (audible beep as you get closer to a locked target)
 - [x] Auto-scaling radar with zoom controls
 - [x] Live event feed (state changes like a TV going on/off, and proximity hits)
 - [x] Grouped device list with a query-language search
+- [x] Optional radar: a wide list layout with more columns and session statistics
 - [ ] Save and reload surveys
 - [ ] Prettier radar: declutter overlapping blips
 - [ ] Optional MQTT / home-automation output ("TV left on" → notification)

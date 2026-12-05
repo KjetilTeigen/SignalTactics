@@ -42,6 +42,10 @@ SHARED_DEVICES = {}
 SYSTEM_STATUS = "Initializing Engine..."
 active_scanner_tasks = []
 EVENTS = []          # recent state-change / proximity events (newest last)
+SESSION_START = time.time()
+SESSION_SEEN = set()    # every address heard this session
+SESSION_NAMED = set()   # every real advertised name heard this session
+MAX_SESSION_SET = 200000
 MAX_EVENTS = 150
 
 def log_event(mac, name, kind, text):
@@ -137,6 +141,10 @@ def master_telemetry_callback(device, adv):
     _bare = _adv_name.replace(":", "").replace("-", "")
     if _adv_name and not (len(_bare) == 12 and all(c in "0123456789abcdefABCDEF" for c in _bare)):
         dev["named"] = True
+    if len(SESSION_SEEN) < MAX_SESSION_SET:
+        SESSION_SEEN.add(addr)
+    if dev.get("named") and len(SESSION_NAMED) < MAX_SESSION_SET:
+        SESSION_NAMED.add(dev["name"])
 
     dev["mfg"] = mfg_hex or dev["mfg"]
     dev["svc_data"] = svc_data_hex or dev["svc_data"]
@@ -525,6 +533,7 @@ async def handle_data(request):
         "devices": active, 
         "serverTime": current_time,
         "events": EVENTS[-60:],
+        "stats": {"seen_total": len(SESSION_SEEN), "named_total": len(SESSION_NAMED), "since": SESSION_START},
         "config": {
             "alertThreshold": APP_CONFIG["alert_threshold"], 
             "adapters": ", ".join(APP_CONFIG["adapters"]),
