@@ -22,7 +22,6 @@ APP_CONFIG = {
     "adapters": ["hci0"] if IS_LINUX else ["default"],         
     "active_scan": False if IS_LINUX else True,         
     "alert_threshold": 0.1,       
-    "csv_logging": True           
 }
 
 # --- Host platform label (who is running this scanner) ---
@@ -45,13 +44,50 @@ def _detect_host_label():
 
 HOST_LABEL = _detect_host_label()
 
-CSV_LOG_FILE = "tactical_log.csv"
 TX_POWER_1M = -59  
 PATH_LOSS_EXP = 2.5 
 MAX_HISTORY = 60                      
 
 OUI_URL = "https://standards-oui.ieee.org/oui/oui.csv"
-OUI_FILE = "oui.csv"
+
+# --- Where SignalTactics keeps its files ---
+# Everything the tools write goes under ONE folder: data/ next to the code.
+# Set SIGNALTACTICS_DATA to put it somewhere else (an SD card, /var/lib/...).
+# data/ is in .gitignore: captures hold other people's devices, never commit them.
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.abspath(os.path.expanduser(
+    os.environ.get("SIGNALTACTICS_DATA") or os.path.join(BASE_DIR, "data")))
+CAPTURE_DIR = os.path.join(DATA_DIR, "captures")  # capture_<date>.jsonl, events_<date>.jsonl
+GATT_DIR = os.path.join(DATA_DIR, "gatt")         # gatt_profile_<id>.json
+OUI_FILE = os.path.join(DATA_DIR, "oui.csv")      # IEEE vendor database (downloaded once)
+
+
+def capture_path(date_str):
+    """Daily device snapshots, one JSON object per line."""
+    return os.path.join(CAPTURE_DIR, f"capture_{date_str}.jsonl")
+
+
+def events_path(date_str):
+    """Daily event log: state transitions and proximity hits, one per line."""
+    return os.path.join(CAPTURE_DIR, f"events_{date_str}.jsonl")
+
+
+def ensure_data_dirs():
+    for d in (DATA_DIR, CAPTURE_DIR, GATT_DIR):
+        os.makedirs(d, exist_ok=True)
+    # Older versions downloaded oui.csv next to the code: move it, do not re-download.
+    old = os.path.join(BASE_DIR, "oui.csv")
+    if os.path.exists(old) and not os.path.exists(OUI_FILE):
+        try:
+            os.replace(old, OUI_FILE)
+        except OSError:
+            pass
+
+
+try:
+    ensure_data_dirs()
+except OSError as _e:
+    print(f"[!] Could not create the data folder {DATA_DIR}: {_e}")
 
 # Known Manufacturer Company IDs (Expanded for Deep Identity)
 MFG_DICT = {

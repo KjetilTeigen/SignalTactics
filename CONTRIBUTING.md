@@ -14,7 +14,7 @@ This is the most valuable thing you can do, and it takes two minutes.
    ```bash
    python raw_ble.py <TARGET_ID>        # quick snapshot
    # or, for a device you can connect to:
-   python ble_interrogator.py           # pick the target, it exports gatt_profile_<ID>.json
+   python ble_interrogator.py           # pick the target, it saves data/gatt/gatt_profile_<ID>.json
    ```
 2. [Open a **New device capture** issue](../../issues/new/choose).
 3. Paste the terminal output (or attach the `gatt_profile_*.json`). Tell us what the device is and, if you can, what it was *doing* (on, off, sleeping, playing, pairing).
@@ -37,20 +37,21 @@ States are what make SignalTactics different, so they are the most valuable thin
 
 ## 3. Write or improve a decoder (coding)
 
-Decoders live in `decoders/` and are deliberately small and modular. Each file handles a category of device.
+All decoders live in `decoders/`, in two files:
 
 | File | Covers |
 | :--- | :--- |
-| `BT_TVs.py` | TVs and set-top boxes (LG, Samsung, Android/Vantiva STBs) |
-| `BT_Apple.py` | Apple Continuity (`0x004C`) and hardware ID |
-| `BT_Gaming.py` | Consoles and controllers (Sony, Meta) |
-| `BT_GATT.py` | Active GATT characteristics (battery, temperature, heart rate, device info) |
+| `passive.py` | **Everything decoded from what devices broadcast.** Built-in decoders at the top (Apple Continuity, LG and Samsung TVs, Sony, Meta, Google, Aruba, Classic properties), and the **community decoders** section at the bottom, where new devices go. |
+| `BT_GATT.py` | Active GATT characteristics read after connecting (battery, temperature, heart rate, device info). |
 
-### To add a passive decoder (drop-in)
+`registry.py` is only the plumbing (the `@passive_decoder` decorator and the `mfg_payload()` helper); you never need to change it.
 
-1. Open `decoders/community.py`.
-2. Write a small function tagged with `@passive_decoder(company_id="XXXX")`. It receives a `ctx` dict and mutates it in place (`ctx["detected_type"]`, `ctx["icon"]`, `ctx["ble_class"]`, and append to `ctx["intel"]`).
-3. That's it, the scanner picks it up automatically. No core changes needed.
+### To add a passive decoder
+
+1. Open `decoders/passive.py` and scroll to **COMMUNITY DECODERS** at the bottom.
+2. For a plain "company ID -> name and icon", add one `brand(...)` line in the matching group. When you need logic, write a small function tagged with `@passive_decoder(company_id="XXXX")`: it receives a `ctx` dict and mutates it in place (`ctx["detected_type"]`, `ctx["icon"]`, `ctx["ble_class"]`, and append to `ctx["intel"]`). Read the payload bytes with `mfg_payload(ctx, "XXXX")`.
+3. Credit yourself: put `Contributed by: @your-github-handle` in the docstring (or as a comment on your `brand()` line). Your commits show up on GitHub's contributor list as well.
+4. That's it, the scanner picks it up automatically. No core changes needed. One decoder per pull request keeps reviews quick and merges conflict-free.
 
 See [`docs/ADDING_DECODERS.md`](docs/ADDING_DECODERS.md) for the full field reference, and [`docs/DECODER_SOURCES.md`](docs/DECODER_SOURCES.md) for public projects and databases to learn from.
 

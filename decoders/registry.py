@@ -1,10 +1,10 @@
 """
 Drop-in passive decoder registry for SignalTactics.
 
-Any module under decoders/ can register a passive decoder with the
-@passive_decoder decorator. The live scanner calls run_passive() for every
-advertisement it sees, letting your decoder enrich the device record shown on
-the radar - no need to touch the core scanner.
+The plumbing behind the community decoders at the bottom of
+decoders/passive.py: they register with the @passive_decoder decorator, and
+run_passive() calls them for every advertisement the scanner sees, so a new
+decoder never needs changes to the core scanner.
 
 A decoder receives one dict (ctx) and mutates it in place. Useful inputs:
     ctx["mfg_hex"]       manufacturer data, "CID (Name):PAYLOADHEX", several joined
@@ -75,8 +75,5 @@ def run_passive(ctx):
 
 def registered():
     """Names of all registered passive decoders (for diagnostics)."""
+    from . import passive  # noqa: F401  (decoders self-register when it loads)
     return [e["name"] for e in _PASSIVE]
-
-
-# Load the bundled community decoders so they self-register on import.
-from . import community  # noqa: E402,F401

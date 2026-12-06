@@ -29,7 +29,7 @@ IS_LINUX = platform.system() == "Linux"
 from st_config import (
     HCI_COMMAND_PKT, HCI_EVENT_PKT, OGF_LE_CTL,
     OCF_LE_SET_EXT_SCAN_PARAM, OCF_LE_SET_EXT_SCAN_ENABLE, SOL_HCI, HCI_FILTER,
-    APP_CONFIG, HOST_LABEL, CSV_LOG_FILE, TX_POWER_1M, PATH_LOSS_EXP, MAX_HISTORY,
+    APP_CONFIG, HOST_LABEL, DATA_DIR, capture_path, events_path, TX_POWER_1M, PATH_LOSS_EXP, MAX_HISTORY,
     MFG_DICT, COMMON_UUIDS, APPEARANCE_DICT,
 )
 from st_vendor import load_oui, download_oui, get_vendor
@@ -66,9 +66,17 @@ def short_state(tag):
     return tag.split(":", 1)[-1].strip() if ":" in tag else tag
 
 def log_event(mac, name, kind, text):
-    EVENTS.append({"t": int(time.time() * 1000), "mac": mac, "name": name, "kind": kind, "text": text})
+    ev = {"t": int(time.time() * 1000), "mac": mac, "name": name, "kind": kind, "text": text}
+    EVENTS.append(ev)
     if len(EVENTS) > MAX_EVENTS:
         del EVENTS[:len(EVENTS) - MAX_EVENTS]
+    # Events are rare and valuable (the state history): write each one straight to disk.
+    if APP_CONFIG.get("engine_mode") != "REPLAY":
+        try:
+            with open(events_path(datetime.now().strftime("%Y-%m-%d")), "a", encoding="utf-8") as f:
+                f.write(json.dumps({"ts": datetime.now().isoformat(), **ev}) + "\n")
+        except OSError as e:
+            print(f"[!] Could not write event log: {e}")
 
 
 # ==========================================
@@ -620,7 +628,7 @@ async def persistence_logger():
             current_log_date = now_date_str
             logged_trackers.clear() 
 
-        log_filename = f"capture_{current_log_date}.jsonl"
+        log_filename = capture_path(current_log_date)
 
         try:
             with open(log_filename, "a", encoding="utf-8") as f:
@@ -664,28 +672,25 @@ async def persistence_logger():
                         "svc_resolved": bool(dev.get("svc_resolved", False)),
                         "uuid_names": str(dev.get("uuid_names", "")),
                         "history": list(dev.get("history") or []),
-                        "gatt_data": list(dev.get("gatt_data") or [])
+                        "gatt_data": list(dev.get("gatt_data") or []),
+                        # Decoded identity and behaviour (what makes a capture worth keeping)
+                        "first_seen": float(dev.get("first_seen", last_seen)),
+                        "dtype": str(dev.get("dtype", "")),
+                        "named": bool(dev.get("named", False)),
+                        "state": str(dev.get("_state_tag", "")),
+                        "intel": list(dev.get("intel") or [])
                     }
                     f.write(json.dumps(entry) + "\n")
                     logged_trackers[mac] = last_seen 
             
         except Exception as e:
-            # If the scanner crashes, force a hardware reset via OS
-            print(f"Scanner crash detected: {e}. Resetting adapter {adapter_name}...")
-            if scanner:
-                try: await scanner.stop()
-                except: pass
-            
-            # Restart the physical Bluetooth interface
-            os.system(f"hciconfig {adapter_name} down")
-            await asyncio.sleep(2)
-            os.system(f"hciconfig {adapter_name} up")
-            
-            await asyncio.sleep(5)
+            # Never let a write problem (disk full, permissions) stop the logger:
+            # report it and try again on the next round.
+            print(f"[!] Capture log write failed ({log_filename}): {e}")
 
 async def handle_log_stats(request):
     """Endpoint to check the current log file status."""
-    current_log = f"capture_{datetime.now().strftime('%Y-%m-%d')}.jsonl"
+    current_log = capture_path(datetime.now().strftime('%Y-%m-%d'))
     if os.path.exists(current_log):
         size = os.path.getsize(current_log)
         # Get last 5 lines for a quick preview
@@ -732,6 +737,11 @@ async def handle_export(request):
                 "blocked": bool(dev.get("blocked", False)),
                 "svc_resolved": bool(dev.get("svc_resolved", False)),
                 "uuid_names": str(dev.get("uuid_names", "")),
+                "first_seen": float(dev.get("first_seen", dev.get("last_seen", 0))),
+                "dtype": str(dev.get("dtype", "")),
+                "named": bool(dev.get("named", False)),
+                "state": str(dev.get("_state_tag", "")),
+                "intel": list(dev.get("intel") or []),
                 "history": dev.get("history", []),
                 "gatt_data": dev.get("gatt_data", [])
             }
@@ -760,7 +770,8 @@ async def run_replay(lines):
         entry["last_seen"] += time_shift
         for h in entry.get("history", []):
             h["t"] += (time_shift * 1000)
-            
+        # Captures store the decoded state as "state"; the live table calls it "_state_tag".
+        entry.setdefault("_state_tag", entry.get("state", ""))
         SHARED_DEVICES[mac] = entry
 
 async def handle_import(request):
@@ -784,7 +795,20 @@ async def handle_import(request):
             lines = [json.loads(line) for line in data_text.strip().split('\n') if line]
             replay_task = asyncio.create_task(run_replay(lines))
         else:
-            SHARED_DEVICES.update(json.loads(data_text))
+            # An exported radar state: bring it back as a snapshot. Shift its
+            # timestamps to now so the 5-minute purge does not drop it at once.
+            loaded = json.loads(data_text)
+            now = time.time()
+            newest = max((float(d.get("last_seen", 0)) for d in loaded.values()), default=now)
+            shift = now - newest
+            for mac, d in loaded.items():
+                d["last_seen"] = float(d.get("last_seen", newest)) + shift
+                d.setdefault("mac", mac)
+                d.setdefault("_state_tag", d.get("state", ""))
+                for h in d.get("history") or []:
+                    if isinstance(h, dict) and "t" in h:
+                        h["t"] += shift * 1000
+            SHARED_DEVICES.update(loaded)
             
         return web.json_response({"status": "success"})
     except Exception as e:
@@ -818,8 +842,9 @@ async def main():
     site = web.TCPSite(runner, '0.0.0.0', 8080)
     
     print(f"\n====================================")
-    print(f"SIGNAL TACTICS [{HOST_LABEL}] - Saving all to JSONL")
+    print(f"SIGNAL TACTICS [{HOST_LABEL}]")
     print(f"Access Radar: http://0.0.0.0:8080")
+    print(f"Saving to:    {os.path.join(DATA_DIR, 'captures')}")
     print(f"====================================\n")
     
     await site.start()

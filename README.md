@@ -39,7 +39,8 @@ The scanner is still a bit crude and under active development, but it already wo
 - **A modular decoder library** (`decoders/`) that turns manufacturer payloads and GATT characteristics into human-readable intel: power states, beacon types, battery %, firmware revisions, temperatures, heart rate and more.
 - **Vendor identification** from the IEEE OUI database.
 - **Deep interrogation.** Safely connect to a target, walk its full GATT tree, read characteristics and wiretap live notifications, without triggering pairing prompts.
-- **Capture + replay.** Everything is logged to daily JSONL files you can export, share and replay later.
+- **Automatic capture + replay.** Every device snapshot (with its decoded state) and every state change is saved to daily files under `data/` as you scan, and can be replayed in the UI later. See [Where your files land](#-where-your-files-land).
+- **Bluetooth Classic and BLE.** On Linux, LIVE mode hears both. See [what each mode hears](#-classic-and-ble-what-each-mode-hears).
 
 ## 🧠 What makes it different: it knows what devices are *doing*
 
@@ -64,7 +65,19 @@ What you get from that:
 
 <img src="docs/img/demo-radar.png" alt="SignalTactics radar view with the events feed and the grouped device list" width="100%">
 
-Every new state machine makes this table longer, and that is where you come in: if you can make a device change its state on demand (turn it on and off, put it on and take it off), you can decode it. See [Help us map the world](#-help-us-map-the-world-contributing).
+### What you see here that a typical scanner app does not show you
+
+| | Typical scanner app | SignalTactics |
+| :--- | :--- | :--- |
+| What a device *is* | address, name, vendor | plus a decoded device type, kept even when later packets are anonymous |
+| What a device is *doing* | no | a decoded state (on, standby, worn, separated from its owner, ...) |
+| When it changed | no | every transition, timestamped, live and on disk |
+| History | usually just the current list | daily snapshots with state, plus an event log, replayable in the UI |
+| Listening without transmitting | usually not an option | GHOST mode on Linux: raw HCI, receive-only, extended advertising |
+| Raw bytes for reverse engineering | sometimes | manufacturer and service data on every device, a live byte-diff tool, and a GATT walker that exports a profile you can turn into a decoder |
+| Who decides what gets decoded | the vendor | everyone: the decoder library is open and one pull request away |
+
+Every new state machine makes the state table longer, and that is where you come in: if you can make a device change its state on demand (turn it on and off, put it on and take it off), you can decode it. See [Help us map the world](#-help-us-map-the-world-contributing).
 
 ## 🧰 What's in the box
 
@@ -76,10 +89,47 @@ Every new state machine makes this table longer, and that is where you come in: 
 | `st_vendor.py` | Vendor identification (IEEE OUI database + overrides). |
 | `st_utils.py` | Small pure helpers: RSSI smoothing, distance, UUID/class parsing. |
 | `ble_interrogator.py` | Standalone cross-platform GATT deep enumerator + live stream wiretapper. Exports a JSON profile per target. |
-| `raw_ble.py` | 12-second one-shot snapshot dumper (Classic + BLE). The quickest way to grab a raw capture. |
+| `raw_ble.py` | 12-second one-shot snapshot dumper (Classic + BLE on Linux, BLE on macOS and Windows). The quickest way to grab a raw capture. |
 | `hex_diff_analyzer.py` | Real-time byte-by-byte diff of a device's advertisements. Toggle a device ON/OFF and watch which bytes change. |
-| `decoders/` | The decoder library. `registry.py` is the drop-in system, `community.py` is where new device decoders go, `BT_GATT.py` decodes active GATT reads. This is where the magic (and your contributions) live. |
+| `decoders/passive.py` | **The decoder library**: everything decoded from what devices broadcast. Built-in decoders at the top, the **community decoders** section at the bottom is where new devices go, each credited to whoever contributed it. This is where the magic (and your contributions) live. |
+| `decoders/BT_GATT.py` | Active decoding: what you read from a device after connecting (battery, firmware, temperature, heart rate, ...). |
+| `decoders/registry.py` | Plumbing only: the `@passive_decoder` decorator and the `mfg_payload()` helper. |
+| `data/` | Created on first run. Everything the tools save lands here (not in git). |
 | `docs/` | Reverse-engineering notes, a guide to adding decoders, and public decoder sources. |
+
+## 📡 Classic and BLE: what each mode hears
+
+Bluetooth has two radios in one: **BLE** (Low Energy: trackers, watches, TVs, sensors, most of what is around you today) and **Classic** (BR/EDR: older headsets, car kits, speakers, file transfer). They are discovered differently: BLE devices broadcast advertisements anyone can hear, while a Classic device only reveals itself when you *ask* (an inquiry) and it is set to discoverable.
+
+| Mode | Platform | BLE | Classic (BR/EDR) | Transmits? |
+| :--- | :--- | :---: | :---: | :--- |
+| **LIVE** | Linux / WLAN Pi (BlueZ) | ✅ | ✅ | Yes: scan requests, and inquiries for Classic (BlueZ interleaves both) |
+| **LIVE** | macOS, Windows | ✅ | - | Yes: scan requests. Bleak only exposes BLE on these platforms |
+| **GHOST** | Linux / WLAN Pi | ✅ | - | **No.** Receive-only by design, and Classic discovery needs a transmitted inquiry |
+| `raw_ble.py` | any | ✅ | Linux only | Same as LIVE |
+
+Notes:
+
+- Classic devices only answer an inquiry while they are **discoverable**, which for most phones and headsets means in pairing mode. When BlueZ reports a Class of Device for a Classic device, it is decoded (phone, audio, computer, ...).
+- Want to see both? Run **LIVE** on Linux. Want to be silent? Run **GHOST**, and accept that you will see BLE only.
+
+## 💾 Where your files land
+
+Everything is saved automatically while the scanner runs, in one folder: `data/` next to the code. Set `SIGNALTACTICS_DATA=/some/path` to put it somewhere else (an SD card, a USB disk). The startup banner prints the folder in use.
+
+| What | When | Where |
+| :--- | :--- | :--- |
+| Device snapshots: every field, decoded type, state and tags, signal history | Automatically, every 60 s, for each device with new data. New file every day | `data/captures/capture_YYYY-MM-DD.jsonl` |
+| Events: every state transition and proximity hit | Automatically, the moment it happens | `data/captures/events_YYYY-MM-DD.jsonl` |
+| GATT profile of one device | When `ble_interrogator.py` finishes and you choose to save | `data/gatt/gatt_profile_<id>.json` |
+| Deep Interrogate results (web UI) | Shown in the device panel, and saved with the device in the next snapshot | inside `capture_YYYY-MM-DD.jsonl` (`gatt_data`) |
+| Radar state (EXPORT button) | When you click it | your browser's Downloads folder, `SignalTactics_<host>_State_<time>.json` |
+| IEEE vendor database | Downloaded once on first run | `data/oui.csv` |
+| `raw_ble.py`, `hex_diff_analyzer.py` | Print to the terminal only | add `> myfile.txt` if you want a file |
+
+**LOAD** in the sidebar replays a `capture_*.jsonl` in real time, or brings back an exported `*_State_*.json`, decoded states included. One JSON object per line means every file opens in any text editor, `jq`, Python or a spreadsheet.
+
+> 🔒 `data/` is in `.gitignore` on purpose. Captures contain **other people's devices**: never commit or post a raw capture of a shared space. When you share a capture for a decoder, filter it down to your own device first.
 
 ## 🖥️ Platform support
 
@@ -110,7 +160,7 @@ pip install -r requirements.txt
 python signaltactics.py
 ```
 
-Then open **http://localhost:8080** in your browser. That's it: devices should start appearing within a few seconds.
+Then open **http://localhost:8080** in your browser. That's it: devices should start appearing within a few seconds, and everything is saved to `data/` as you go.
 
 **macOS:** grant Bluetooth permission to your terminal app first (System Settings → Privacy & Security → Bluetooth).
 
@@ -149,7 +199,7 @@ The search box understands a small query language. Press `/` to jump to it and `
 
 A Bluetooth device gives away information two ways, and SignalTactics reads both:
 
-1. **Passively, in its advertisements.** Manufacturers stuff a "company ID" and a blob of bytes into every broadcast. Those bytes encode state: an LG TV's power mode, an Apple device's current activity, a controller's pairing beacon. The built-in detection plus the drop-in decoders in `decoders/community.py` translate them.
+1. **Passively, in its advertisements.** Manufacturers stuff a "company ID" and a blob of bytes into every broadcast. Those bytes encode state: an LG TV's power mode, an Apple device's current activity, a controller's pairing beacon. `decoders/passive.py` translates them: the built-in decoders at the top, the community decoders at the bottom.
 2. **Actively, over GATT.** If you connect (Deep Interrogate), many devices expose standard characteristics: battery level, model number, firmware revision, temperature, heart rate. `decoders/BT_GATT.py` decodes those. The Interrogator is the main tool for reverse-engineering a new device: read its GATT, diff its advertisements, then turn what you learn into a decoder.
 
 See [`docs/DEVICE_SIGNATURES.md`](docs/DEVICE_SIGNATURES.md) for worked examples of real devices we've already reverse-engineered.
@@ -161,10 +211,10 @@ See [`docs/DEVICE_SIGNATURES.md`](docs/DEVICE_SIGNATURES.md) for worked examples
 You can help even if you don't write code:
 
 - **Found a device we can't identify?** Run `python raw_ble.py <its-id>` (or `ble_interrogator.py`), then [open a "New device capture" issue](../../issues/new/choose) and paste the output. Someone will help decode it.
-- **Decoded something yourself?** Add a rule to the right file in `decoders/` and open a pull request.
+- **Decoded something yourself?** Add it to the community decoders in `decoders/passive.py` (or a GATT characteristic to `decoders/BT_GATT.py`) and open a pull request.
 - **Tested a platform?** Tell us how it went.
 
-Adding a decoder is now drop-in: write a small function in `decoders/community.py`, tag it with `@passive_decoder`, done. Full details, a copy-paste AI prompt, and a list of public decoder sources to learn from are in [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/ADDING_DECODERS.md`](docs/ADDING_DECODERS.md) and [`docs/DECODER_SOURCES.md`](docs/DECODER_SOURCES.md).
+Adding a decoder is drop-in: write a small function in the **community decoders** section at the bottom of `decoders/passive.py`, tag it with `@passive_decoder`, put `Contributed by: @your-github-handle` in its docstring, done. One file means one place to look for every device, and your name stays next to your work. Full details, a copy-paste AI prompt, and a list of public decoder sources to learn from are in [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/ADDING_DECODERS.md`](docs/ADDING_DECODERS.md) and [`docs/DECODER_SOURCES.md`](docs/DECODER_SOURCES.md).
 
 ## 🔄 Please contribute back (don't just take it)
 
@@ -202,7 +252,13 @@ This project is for curiosity, home automation, device inventory and learning ho
 - [x] Auto-detect and show the host (macOS / Windows / WLAN Pi)
 - [x] Runs on macOS
 - [x] Runs on a WLAN Pi (tested with an Intel BE200)
+- [x] Everything saved automatically under `data/`, decoded state and event log included
+- [x] All decoders in one library file, community decoders credited inline
 - [ ] Grow the decoder library with community captures (see `docs/DECODER_SOURCES.md`)
+- [ ] Decoder test vectors (payload in, expected type and state out) checked automatically on every pull request
+- [ ] Wireshark export: write GHOST's raw HCI stream as a btsnoop file
+- [ ] Classic in GHOST: record inquiry results when BlueZ runs a discovery, without transmitting ourselves
+- [ ] Guided capture: record one device while you toggle it, label ON/OFF, export only that device for an issue
 - [ ] Support the BTHome open sensor standard in one decoder
 - [x] A "bip bip" proximity finder (audible beep as you get closer to a locked target)
 - [x] Auto-scaling radar with zoom controls

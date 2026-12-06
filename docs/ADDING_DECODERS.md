@@ -7,19 +7,19 @@ add to it.
 ## How identification works
 
 ```
-BLE advertisement ─▶ master_telemetry_callback()  ─▶ decoder registry ─▶ radar + list
-  (company ID,         (built-in detection:            (decoders/ modules,
-   service UUIDs,       Apple, LG, Samsung, Sony...)     your drop-in decoders)
+BLE advertisement ─▶ decoders/passive.py: decode()  ─▶ COMMUNITY DECODERS ─▶ radar + list
+  (company ID,         (built-in detection:              (bottom of passive.py,
+   service UUIDs,       Apple, LG, Samsung, Sony...)      your drop-in decoders)
    service data)
 
 press DEEP INTERROGATE ─▶ connect ─▶ decode_gatt_characteristic()  ─▶ intel
   (active GATT read)                  (decoders/BT_GATT.py)
 ```
 
-Every advertisement is enriched in two stages: the built-in detection in
-`master_telemetry_callback` (inside `signaltactics.py`), then the **decoder
-registry**, which runs every community decoder under `decoders/`. Your decoders
-can add intel tags, set a device type/icon, or override the class.
+Every advertisement is enriched in two stages, both in `decoders/passive.py`:
+the built-in detection in `decode()`, then the **community decoders** at the
+bottom of the same file. Your decoders can add intel tags, report a state, set a
+device type/icon, or override the class. `signaltactics.py` never needs to change.
 
 There are four places you can add knowledge, easiest first.
 
@@ -42,16 +42,16 @@ Numbers Database in [`DECODER_SOURCES.md`](DECODER_SOURCES.md).
 
 ## 2. Write a drop-in passive decoder (the main way)
 
-This is the pluggable path and the one to prefer. Add a function to
-`decoders/community.py` (or a new module imported from `decoders/registry.py`)
-and tag it with `@passive_decoder`. The scanner calls it for every matching
+This is the pluggable path and the one to prefer. Add a function to the
+**COMMUNITY DECODERS** section at the bottom of `decoders/passive.py`, tag it
+with `@passive_decoder`, and credit yourself with `Contributed by: @your-handle`
+in the docstring. The scanner calls it for every matching
 advertisement, no core changes needed.
 
 ```python
-from .registry import passive_decoder, mfg_payload
-
 @passive_decoder(company_id="0499", name="Ruuvi")
 def ruuvi_tag(ctx):
+    """Ruuvi environmental tags. Contributed by: @your-github-handle"""
     ctx["detected_type"] = ctx.get("detected_type") or "Ruuvi Sensor"
     ctx["icon"] = ctx.get("icon") or "network-wireless"
     ctx["intel"].append("RUUVI TAG")
@@ -115,7 +115,7 @@ Keep decoders pure (no I/O) and defensive; a decoder that raises is caught and
 skipped, so it can never crash the scanner. Check your decoder loads with:
 
 ```bash
-python3 -c "import decoders.registry as r; print(r.registered())"
+python3 -c "import decoders.registry as r; print(len(r.registered()), r.registered())"
 ```
 
 **Figuring out the bytes:** use `hex_diff_analyzer.py` while toggling the device
@@ -124,11 +124,13 @@ signature was found). See [`DEVICE_SIGNATURES.md`](DEVICE_SIGNATURES.md).
 
 ## 3. Extend the built-in detection
 
-The richest detection (Apple iPhone vs iPad vs Watch, LG power states, Android
-STBs) still lives inline in `master_telemetry_callback` in `signaltactics.py`,
-dispatched on the company ID. Over time this is migrating into registry modules.
-For now, deep vendor-specific logic can go here; anything new should prefer the
-registry in step 2.
+The richest detection (Apple iPhone vs iPad vs Watch, LG and Samsung power
+states, Android STBs) is the built-in `decode()` at the top of
+`decoders/passive.py`, dispatched on the company ID. Improve it there when you
+are refining a device it already knows; anything new should be a community
+decoder (step 2). If a decoder needs to remember something between packets
+(like the Samsung TV debounce), keep that memory in a module-level dict in
+`passive.py`, never in the scanner's device table.
 
 ## 4. Decode an active GATT characteristic
 
@@ -137,7 +139,7 @@ characteristics. Add an entry to `SIG_DECODERS` in `decoders/BT_GATT.py`:
 
 ```python
 SIG_DECODERS = {
-    "00002a19": ("Battery Level", "uint8", "🔋"),
+    "00002a19": ("Battery Level", "uint8", ""),
     "00002a50": ("PnP ID", "hex"),   # add simple text/number characteristics
 }
 ```
@@ -164,7 +166,8 @@ Always read and test the result before opening a PR.
 >
 > You are an expert Python developer and BLE reverse engineer working on the
 > `SignalTactics` repository. New device support is added as drop-in passive
-> decoders in `decoders/community.py` using the `@passive_decoder(company_id=...)`
+> decoders in the COMMUNITY DECODERS section at the bottom of
+> `decoders/passive.py` using the `@passive_decoder(company_id=...)`
 > decorator; each decoder receives a `ctx` dict and mutates `ctx["detected_type"]`,
 > `ctx["icon"]`, `ctx["ble_class"]` and appends to `ctx["intel"]`. A decoded state
 > (on/off, standby, worn/removed) is appended as exactly one tag prefixed
@@ -176,7 +179,8 @@ Always read and test the result before opening a PR.
 > `gatt_profile_*.json`). Identify the company ID, rolling counters vs static
 > state flags, service UUID changes, and readable GATT characteristics. Produce:
 > (a) any `MFG_DICT` entry, (b) a `@passive_decoder` function for
-> `decoders/community.py`, and (c) any new `SIG_DECODERS` entries. Keep code pure
+> the community section of `decoders/passive.py` (with a "Contributed by:"
+> line in its docstring), and (c) any new `SIG_DECODERS` entries. Keep code pure
 > and defensive.
 >
 > **Capture data:**

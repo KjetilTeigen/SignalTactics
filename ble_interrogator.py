@@ -14,6 +14,8 @@ from bleak import BleakScanner, BleakClient
 from bleak.exc import BleakError
 
 from decoders.BT_GATT import decode_gatt_characteristic, DANGER_SERVICES
+from st_config import GATT_DIR
+import os
 
 IS_MACOS = platform.system() == "Darwin"
 
@@ -160,7 +162,7 @@ async def interrogate_target(target_id: str, ble_device=None, safe_mode: bool = 
 
             if save_profile:
                 safe_name = target_id.replace(":", "_")
-                filename = f"gatt_profile_{safe_name}.json"
+                filename = os.path.join(GATT_DIR, f"gatt_profile_{safe_name}.json")
                 with open(filename, "w", encoding="utf-8") as f:
                     json.dump(profile_dump, f, indent=2)
                 print(f"GATT Blueprint saved to: {filename} (Feed this to AI to build new decoders!)")

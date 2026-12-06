@@ -1,14 +1,15 @@
 """
-SignalTactics - passive device decoding.
+SignalTactics - passive device decoding: every decoder for what devices
+broadcast lives in this one file.
 
-All device identification from a Bluetooth advertisement lives here (and in the
-drop-in community decoders it calls at the end). signaltactics.py handles the
-radio and the UI; this module turns a raw advertisement into a device identity:
-type, icon, class and intel tags.
+  1. decode()             built-in identification (Apple, LG, Samsung, Sony,
+                          Meta, Google, Aruba, Classic/BlueZ properties, ...)
+  2. COMMUNITY DECODERS   at the bottom: small drop-in decoders contributed by
+                          the community, each credited in its docstring.
 
-decode() takes the Bleak device + advertisement, the address, and the shared
-device store (used only for stateful debouncing, e.g. a TV that multiplexes its
-power-state beacons), and returns a dict of decoded fields.
+Active decoding (what you read after connecting over GATT) lives in BT_GATT.py.
+signaltactics.py handles the radio and the UI; this module turns a raw
+advertisement into an identity and a state: type, icon, class and tags.
 """
 import time
 
@@ -16,6 +17,7 @@ from st_config import MFG_DICT, COMMON_UUIDS, APPEARANCE_DICT
 from st_vendor import get_vendor
 from st_utils import parse_cod, parse_uuids
 from . import registry as decoder_registry
+from .registry import passive_decoder, mfg_payload
 
 # Per-address memory the decoders need between packets (e.g. when a Samsung TV
 # last showed "screen on"). Kept here, never in the scanner's device table:
@@ -588,3 +590,96 @@ def safe_decode(device, adv, addr, shared_devices):
             "modalias": "", "alias": "", "legacy_pairing": False, "ble_class": "",
             "uuid_names": "", "appearance_str": "", "dbus_props": {},
         }
+
+# =============================================================================
+# COMMUNITY DECODERS
+# =============================================================================
+# This is where the library grows, and where your pull request goes.
+#
+# Two ways to add one:
+#   1. brand("CID", "Label", "icon", "TAG")  a plain company ID -> name + icon.
+#   2. A function tagged @passive_decoder(company_id="CID") when you need logic:
+#      read the payload with mfg_payload(ctx, "CID"), and report a state as a
+#      POWER: / STATUS: / MGMT: tag (see docs/ADDING_DECODERS.md).
+#
+# Credit yourself: put "Contributed by: @your-github-handle" in the docstring,
+# or as a comment on the brand() line. Your commits show up on GitHub too.
+#
+# These run after the built-in detection above and only fill detected_type and
+# icon when they are still empty, so they never clobber a richer decoder.
+# Keep them pure: read ctx, write ctx, no I/O. Add new ones in the matching
+# group below, one decoder per pull request keeps reviews and merges easy.
+#
+# Initial set contributed by: Kjetil Teigen Hansen (TeigenRF)
+
+def brand(company_id, label, icon, tag):
+    """Register a simple company-ID decoder: label + icon + one intel tag."""
+    @passive_decoder(company_id=company_id, name=label)
+    def _fn(ctx, _l=label, _i=icon, _t=tag):
+        ctx["detected_type"] = ctx.get("detected_type") or _l
+        ctx["icon"] = ctx.get("icon") or _i
+        ctx["intel"].append(_t)
+    return _fn
+
+
+# --- Explicit decoders (with logic) ---
+
+@passive_decoder(company_id="0499", name="Ruuvi")
+def ruuvi_tag(ctx):
+    """Ruuvi environmental tags advertise under company ID 0x0499."""
+    ctx["detected_type"] = ctx.get("detected_type") or "Ruuvi Sensor"
+    ctx["icon"] = ctx.get("icon") or "network-wireless"
+    ctx["intel"].append("RUUVI TAG")
+
+
+@passive_decoder(company_id="0006", name="Microsoft")
+def microsoft_swift_pair(ctx):
+    """Microsoft (0x0006): Windows devices and Swift Pair accessory beacons."""
+    ctx["detected_type"] = ctx.get("detected_type") or "Microsoft Device"
+    ctx["icon"] = ctx.get("icon") or "computer"
+    payload = mfg_payload(ctx, "0006")
+    if payload[0:2] in ("01", "02", "03"):
+        ctx["intel"].append("SWIFT PAIR (pairing)")
+
+
+@passive_decoder(name="Tile")
+def tile_tracker(ctx):
+    """Tile trackers: company ID 0x067C, or legacy service UUID 0xFEED."""
+    mfg = (ctx.get("mfg_hex") or "").upper()
+    uuids = str(ctx.get("uuid_names") or "")
+    if mfg_payload(ctx, "067C") or mfg.startswith("067C") or "Tile" in uuids:
+        ctx["detected_type"] = ctx.get("detected_type") or "Tile Tracker"
+        ctx["icon"] = ctx.get("icon") or "network-wireless"
+        ctx["intel"].append("TILE TRACKER")
+
+
+# --- Quick brand decoders (company ID -> label) ---
+
+# Wearables & fitness
+brand("0087", "Garmin Wearable",     "wearable", "GARMIN")
+brand("0157", "Amazfit / Mi Band",   "wearable", "HUAMI (Amazfit/Mi Band)")
+brand("006B", "Polar (fitness)",     "wearable", "POLAR")
+brand("009F", "Suunto Watch",        "wearable", "SUUNTO")
+brand("03FF", "Withings Health",     "wearable", "WITHINGS")
+
+# Audio
+brand("05A7", "Sonos Speaker",       "audio-card",    "SONOS")
+brand("009E", "Bose Audio",          "audio-headset", "BOSE")
+brand("0057", "Harman / JBL Audio",  "audio-headset", "HARMAN / JBL")
+brand("0CC2", "Anker / soundcore",   "audio-headset", "ANKER / SOUNDCORE")
+brand("00CC", "Beats Audio",         "audio-headset", "BEATS")
+brand("065A", "Marshall Audio",      "audio-headset", "MARSHALL")
+
+# Smart home / assistants
+brand("00E0", "Google / Nest",       "network-wireless", "GOOGLE FAST PAIR / NEST")
+brand("0171", "Amazon / Echo",       "network-wireless", "AMAZON ECHO")
+
+# Sensors & DIY
+brand("038F", "Xiaomi Device",       "network-wireless", "XIAOMI")
+brand("02E5", "ESP32 / DIY",         "network-wireless", "ESPRESSIF (ESP32)")
+brand("0059", "Nordic / DIY BLE",    "network-wireless", "NORDIC")
+brand("0E29", "Flipper Zero",        "network-wireless", "FLIPPER ZERO")
+
+# Trackers & peripherals
+brand("08C3", "Chipolo Tracker",     "network-wireless", "CHIPOLO")
+brand("01DA", "Logitech Device",     "input-mouse",      "LOGITECH")

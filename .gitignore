@@ -1,7 +1,9 @@
 # ---- SignalTactics runtime artifacts (do NOT commit your own captures) ----
+# Everything the tools write lands in data/ (captures, events, GATT profiles, OUI cache)
+data/
+# Older versions wrote these next to the code
 # Daily capture logs written by the scanner
 capture_*.jsonl
-tactical_log.csv
 
 # Per-target GATT profiles exported by the interrogator
 gatt_profile_*.json
@@ -31,3 +33,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# ---- Local assistant output ----
+Claude outputs/
