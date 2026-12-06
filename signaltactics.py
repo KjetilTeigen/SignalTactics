@@ -817,7 +817,7 @@ async def handle_record_start(request):
     name = SHARED_DEVICES.get(mac, {}).get("name", "")
     ACTIVE_RECORDING = st_recorder.Recording(mac, name=name, tool="SignalTactics web UI",
                                              settle=float(data.get("settle", 1.0)),
-                                             labels=data.get("labels") or ["on", "off"])
+                                             labels=data.get("labels") or [])
     return web.json_response({"ok": True, "recording": ACTIVE_RECORDING.status()})
 
 

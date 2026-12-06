@@ -12,7 +12,7 @@ This is the most valuable thing you can do, and it takes two minutes.
 
 1. Capture the device you're curious about. Best, if you can switch it yourself: **record it** while you change it, labelling each change:
    ```bash
-   python3 record_device.py <TARGET_ID> --labels on,off   # or RECORD STATES in the web UI
+   python3 record_device.py <TARGET_ID>      # or RECORD STATES in the web UI; type what it is doing after each change
    ```
    Otherwise a snapshot is fine:
    ```bash

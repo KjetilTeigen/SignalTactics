@@ -2,13 +2,17 @@
 """
 SignalTactics - record one device while you change its state (CLI).
 
-    python3 record_device.py <DEVICE_ID> --labels on,off
+    python3 record_device.py <DEVICE_ID>
+    python3 record_device.py <DEVICE_ID> --labels on,off      (optional 1/2 shortcuts)
     python3 record_device.py --analyze data/recordings/recording_<...>.jsonl
 
-While it records, change the device and type what you did, then Enter:
-    1, 2, ...     the labels from --labels (1 = first label, 2 = second, ...)
-    any word      a label of your own: on, off, worn, removed, open, playing...
+While it records, change the device, then type what it is doing now and Enter:
+    any word      on, off, worn, removed, open, playing, charging... anything
+    1, 2, ...     shortcuts for the labels given with --labels
     s             stop, save and analyze
+
+Marking a few seconds late is fine: the analysis moves each label to the
+moment the device actually changed.
 
 Do each change at least twice (on, off, on, off) so the analysis can tell a
 state byte from a counter. Every packet of that one device is saved to
@@ -66,8 +70,8 @@ async def record(device_id, labels, seconds, settle):
     if shortcuts:
         print(f"Shortcuts: {shortcuts}   (any other word is a label too)   s = stop")
     else:
-        print("Type a label (on, off, worn, removed, open, ...) after each change.   s = stop")
-    print("Do each change at least twice.\n")
+        print("After each change, type what the device is doing now (on, off, worn, open, ...).   s = stop")
+    print("Do each change at least twice. Marking a few seconds late is fine.\n")
 
     loop = asyncio.get_running_loop()
     lines = asyncio.Queue()
@@ -122,8 +126,8 @@ def main():
     ap = argparse.ArgumentParser(description="Record one Bluetooth device while you change its state, "
                                              "then find which bytes follow your labels.")
     ap.add_argument("device", nargs="?", help="device MAC (Linux/Windows) or CoreBluetooth UUID (macOS)")
-    ap.add_argument("--labels", default="on,off",
-                    help="comma-separated labels for the 1/2/3 shortcuts (default: on,off)")
+    ap.add_argument("--labels", default="",
+                    help="optional comma-separated labels for 1/2/3 shortcuts, e.g. on,off or worn,removed")
     ap.add_argument("--seconds", type=float, default=0, help="stop by itself after this many seconds")
     ap.add_argument("--settle", type=float, default=1.0,
                     help="seconds after each label to ignore while the device switches (default 1.0)")

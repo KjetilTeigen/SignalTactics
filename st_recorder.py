@@ -137,10 +137,58 @@ class Recording:
 # =============================================================================
 # Analysis
 # =============================================================================
+SNAP_BACK_S = 10.0     # people press the label a few seconds AFTER the device changed
+SNAP_AHEAD_S = 5.0     # ...or just before they change it
+
+
+def _change_points(rec):
+    """Times where a calm field changed value or first appeared.
+
+    Fields that change all the time (rolling counters, noise) are left out, so
+    they cannot attract a label.
+    """
+    by_field = defaultdict(list)
+    for p in sorted(rec.packets, key=lambda p: p["t"]):
+        for field, hx in _fields(p).items():
+            by_field[field].append((p["t"], hx))
+    limit = 3 * (len(rec.marks) + 1)
+    first_heard = min((p["t"] for p in rec.packets), default=rec.started)
+    points = set()
+    for field, rows in by_field.items():
+        changes = [t1 for (t0, v0), (t1, v1) in zip(rows, rows[1:]) if v1 != v0]
+        if len(changes) > limit:
+            continue
+        points.update(changes)
+        if rows[0][0] - first_heard > 3.0:      # a field that only appeared during the recording
+            points.add(rows[0][0])
+    return sorted(points)
+
+
+def snapped_marks(rec):
+    """Marks moved to the moment the device actually changed.
+
+    Returns [(label, time_used, time_marked)]. A mark snaps back to the latest
+    change point up to SNAP_BACK_S before it (never past the previous mark),
+    else forward to the first change point up to SNAP_AHEAD_S after it.
+    """
+    if not getattr(rec, "snap", True):
+        return [(m["label"], m["t"], m["t"]) for m in sorted(rec.marks, key=lambda m: m["t"])]
+    points = _change_points(rec)
+    out, prev = [], rec.started
+    for m in sorted(rec.marks, key=lambda m: m["t"]):
+        t = m["t"]
+        back = [c for c in points if max(prev, t - SNAP_BACK_S) < c <= t]
+        ahead = [c for c in points if t < c <= t + SNAP_AHEAD_S]
+        used = back[-1] if back else (ahead[0] if ahead else t)
+        out.append((m["label"], used, t))
+        prev = used
+    return out
+
+
 def _segments(rec):
-    """[(label, start, end)] from the marks; before the first mark is 'baseline'."""
+    """[(label, start, end)] from the (snapped) marks; before the first mark is 'baseline'."""
     end_t = max([p["t"] for p in rec.packets] + [m["t"] for m in rec.marks] + [rec.started]) + 1
-    bounds = [(BASELINE, rec.started)] + [(m["label"], m["t"]) for m in sorted(rec.marks, key=lambda m: m["t"])]
+    bounds = [(BASELINE, rec.started)] + [(label, used) for label, used, _ in snapped_marks(rec)]
     segs = []
     for i, (label, start) in enumerate(bounds):
         stop = bounds[i + 1][1] if i + 1 < len(bounds) else end_t
@@ -166,7 +214,8 @@ def analyze(rec, company_names=None):
     company_names = company_names or {}
     segs = _segments(rec)
     labelled = [s for s in segs if s[0] != BASELINE]
-    mark_times = [m["t"] for m in rec.marks]
+    snaps = snapped_marks(rec)
+    mark_times = [used for _, used, _ in snaps]
 
     def seg_of(t):
         for i, (label, start, stop) in enumerate(segs):
@@ -179,7 +228,9 @@ def analyze(rec, company_names=None):
               "seconds": round((max([p["t"] for p in rec.packets], default=rec.started)) - rec.started, 1),
               "segments": [{"label": l, "start": round(s - rec.started, 1), "end": round(e - rec.started, 1)}
                            for l, s, e in segs],
-              "labels": dict(seg_count), "fields": [], "uuids": {}, "drafts": [], "warnings": []}
+              "labels": dict(seg_count), "fields": [], "uuids": {}, "drafts": [], "warnings": [],
+              "snaps": [{"label": l, "marked": round(m - rec.started, 1), "used": round(u - rec.started, 1)}
+                        for l, u, m in snaps if abs(u - m) >= 0.3]}
     if not rec.packets:
         result["warnings"].append("No packets were recorded. Is the device in range and advertising?")
         return result
@@ -213,9 +264,17 @@ def analyze(rec, company_names=None):
         f = {"field": field, "company": company_names.get(field.split("0x")[-1], "") if field.startswith("MFG") else "",
              "packets": len(rows), "lengths": sorted({len(r[2]) for r in rows}),
              "present_in": labels_with, "bytes": []}
-        all_labels = sorted({l for l, _, _ in segs})
-        if len(all_labels) > 1 and set(labels_with) != set(all_labels):
-            f["only_in"] = labels_with
+        # Share of each label's packets that carry this field.
+        share = {}
+        for label in sorted({l for l, _, _ in segs}):
+            idx = [i for i, sg in enumerate(segs) if sg[0] == label]
+            total = sum(packets_in_seg[i] for i in idx)
+            if total:
+                share[label] = sum(presence[field][i] for i in idx) / total
+        f["share"] = {l: round(v, 2) for l, v in share.items()}
+        strong = [l for l, v in share.items() if v >= 0.25]
+        if len(share) > 1 and len(strong) < len(share):
+            f["only_in"] = strong
         max_len = max(len(r[2]) for r in rows)
         for i in range(max_len):
             seq = [(t, si, d[i], st) for t, si, d, st in rows if len(d) > i]
@@ -260,7 +319,7 @@ def analyze(rec, company_names=None):
                 info["map"] = {l: f"{next(iter(v)):02X}" for l, v in label_value.items()}
             elif changes_only_at_marks and _is_climbing(values):
                 info["kind"] = "event counter"
-                info["sequence"] = [f"{v:02X}" for v in ordered]
+                info["sequence"] = [f"{v:02X}" for k, v in enumerate(ordered) if k == 0 or v != ordered[k - 1]]
                 parity = defaultdict(set)
                 for si, (top, _) in seg_vals.items():
                     if segs[si][0] != BASELINE:
@@ -385,6 +444,10 @@ def format_report(res):
     out.append(f"           {res['seconds']} s, {res['packets']} packets, labels: {labels}")
     timeline = "  ".join(f"{s['label']}@{s['start']}s" for s in res["segments"])
     out.append(f"           timeline: {timeline}")
+    for sn in res.get("snaps", []):
+        how = "before" if sn["used"] < sn["marked"] else "after"
+        out.append(f"  '{sn['label']}' marked at {sn['marked']} s; the device changed {abs(sn['marked'] - sn['used']):.1f} s "
+                   f"{how}, at {sn['used']} s: using that")
     for w in res["warnings"]:
         out.append(f"  NOTE: {w}")
     for f in res["fields"]:
@@ -393,7 +456,8 @@ def format_report(res):
         out.append("")
         out.append(f"{f['field']}{company}, {lens} bytes, {f['packets']} packets")
         if f.get("only_in"):
-            out.append(f"  only seen under: {', '.join(f['only_in'])}")
+            shares = ", ".join(f"{l} {int(round(v * 100))}%" for l, v in sorted(f.get("share", {}).items()))
+            out.append(f"  only seen under: {', '.join(f['only_in']) or 'none'}   (share of packets: {shares})")
         constant = [b for b in f["bytes"] if b["kind"] == "constant"]
         for b in f["bytes"]:
             i, k = b["index"], b["kind"]
@@ -407,6 +471,8 @@ def format_report(res):
                 if b.get("parity"):
                     m = ", ".join(f"{l} = {p}" for l, p in sorted(b["parity"].items()))
                     out.append(f"           parity follows your labels: {m}")
+                    out.append("           (parity only holds while you see every change: a device that also changes by")
+                    out.append("            itself shifts it. Check it in a second recording before trusting it.)")
             elif k == "rolling counter":
                 out.append(f"  byte {i:<3} ROLLING COUNTER  climbs on its own: ignore")
             elif k == "noise":

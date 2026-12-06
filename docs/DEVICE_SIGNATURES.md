@@ -20,10 +20,10 @@ and what the decoded states mean.
 
 Findings:
 
-- Byte 0 of the manufacturer payload changes exactly when the TV is switched on or off, and stays still otherwise. On a 2023 OLED77C35LA: `04` in deep standby, `05` after power on, `06` after power off. That makes it a power-event counter, not a rolling uptime counter as this page used to say. Whether its parity also carries the state (odd on, even off) is being tested: see the worked example in [READING_HEX_CHANGES.md](READING_HEX_CHANGES.md#worked-example-lg-oled-tv-oled77c35la-2023).
-- Bytes `2:5` hold a state signature on the models it was found on (table below). On the 2023 OLED77C35LA they stayed `141216` through an 11 second power-on, so the ON signature may be model specific or need a longer time on. Until that is settled, the scanner may show such a TV as standby while it is on.
+- Byte 0 of the manufacturer payload is a **power-event counter**: it steps up by one at every power transition and stays still otherwise (not a rolling uptime counter, as this page used to say). It also counts transitions the TV makes by itself, so its parity does **not** tell on from off: on a 2023 OLED77C35LA, on was odd in one session and even in the next. See the worked example in [READING_HEX_CHANGES.md](READING_HEX_CHANGES.md#worked-example-lg-oled-tv-oled77c35la-2023).
+- Bytes `2:5` hold the state signature (table below), confirmed on the 2023 OLED77C35LA with the recorder: `151317` for the whole time it was on. In one earlier, 11 second power-on it never appeared; whether a short power-on skips it is still open.
 - The number of advertised service UUIDs collapses from ~7 down to just one (`0xFEB9`) in deep sleep (on the models with the signature).
-- At wake, the 2023 OLED sent a one-off `0xFC52` service-data packet containing a registered address (`20:28:BC:**:**:**`), most likely its own hardware address. `0xFC52` is not in the public UUID tables we checked; probably a newer LG member UUID.
+- While on, the 2023 OLED broadcasts a `0xFC52` service-data packet about every 2.7 s, starting a moment before the state bytes switch. It contains a registered address (`20:28:BC:**:**:**`), most likely its own hardware address. `0xFC52` is not in the public UUID tables we checked; probably a newer LG member UUID.
 
 Decoded states:
 

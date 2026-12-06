@@ -33,6 +33,8 @@
         .rec-row button, .rec-row input { flex: 1; min-width: 0; }
         button.rec-label { padding: 6px; font-size: 0.8rem; }
         #rec-custom { background: #0d1117; border: 1px solid var(--border); color: white; border-radius: 6px; padding: 6px; font-size: 0.8rem; }
+        .rec-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+        button.rec-chip { width: auto; flex: 0 0 auto; padding: 4px 10px; font-size: 0.75rem; text-transform: uppercase; }
         .rec-hint { font-size: 0.66rem; color: var(--sub); line-height: 1.3; margin-top: 4px; }
         .rec-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 1000; display: flex; align-items: center; justify-content: center; }
         .rec-modal-box { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; width: min(900px, 92vw); max-height: 86vh; display: flex; flex-direction: column; }
@@ -228,15 +230,12 @@
             <div id="rec-panel" class="rec-panel" style="display:none;">
                 <div id="rec-status" class="rec-status">REC</div>
                 <div class="rec-row">
-                    <button class="rec-label" data-label="on">ON</button>
-                    <button class="rec-label" data-label="off">OFF</button>
-                </div>
-                <div class="rec-row">
-                    <input id="rec-custom" type="text" maxlength="40" placeholder="other: worn, open, playing...">
+                    <input id="rec-custom" type="text" maxlength="40" placeholder="label: on, off, worn, open...">
                     <button id="rec-custom-add" class="rec-label">MARK</button>
                 </div>
+                <div id="rec-chips" class="rec-chips"></div>
                 <button id="rec-stop" class="danger-outline">STOP AND ANALYZE</button>
-                <div class="rec-hint">Change the device, then press what you did. Do each change at least twice (on, off, on, off).</div>
+                <div class="rec-hint">After each change, type what the device is doing now (any word) and press Enter; labels you used become buttons. Do each change at least twice. Marking a few seconds late is fine: the analysis moves each label to the moment the device changed.</div>
             </div>
             <button id="btn-finder" onclick="toggleFinder()" style="margin-top:8px;">🔇 Finder beep</button>
             <div id="hud-gatt" style="text-align:left; font-family:monospace; font-size:0.75rem; color:var(--green); margin-top:10px; max-height:150px; overflow-y:auto; display:none; background:rgba(0,0,0,0.5); padding:8px; border-radius:4px; border-left: 2px solid #1f6feb;"></div>
@@ -1192,6 +1191,7 @@
             if (!btn || !panel) return;
             btn.style.display = st ? 'none' : 'block';
             panel.style.display = st ? 'block' : 'none';
+            recChips(st ? st.marks : []);
             if (st) {
                 const marks = st.marks.length ? ` | marks: ${st.marks.join(', ')}` : ' | no marks yet';
                 document.getElementById('rec-status').textContent =
@@ -1200,13 +1200,32 @@
         }
         document.getElementById('btn-record').addEventListener('click', async () => {
             if (currentTarget === "NONE") return;
-            const r = await recPost('/api/record/start', { mac: currentTarget, labels: ['on', 'off'] });
+            const r = await recPost('/api/record/start', { mac: currentTarget });
             if (r.recording) recRender(r.recording);
         });
-        document.querySelectorAll('#rec-panel .rec-label[data-label]').forEach(b => b.addEventListener('click', async () => {
-            const r = await recPost('/api/record/mark', { label: b.dataset.label });
-            if (r.recording) recRender(r.recording);
-        }));
+        // Labels already used in this recording become one-click buttons.
+        let recChipKey = '';
+        function recChips(marks) {
+            const used = [...new Set(marks || [])];
+            const key = used.join('|');
+            if (key === recChipKey) return;
+            recChipKey = key;
+            const box = document.getElementById('rec-chips');
+            box.innerHTML = '';
+            used.forEach(l => {
+                const b = document.createElement('button');
+                b.className = 'rec-chip';
+                b.textContent = l;                       // text only: labels are user input
+                b.addEventListener('click', async () => {
+                    const r = await recPost('/api/record/mark', { label: l });
+                    if (r.recording) recRender(r.recording);
+                });
+                box.appendChild(b);
+            });
+        }
+        // The report window lives at the page root: inside the side menu it was
+        // trapped in the menu's layer (only the menu went grey, the report hid).
+        document.body.appendChild(document.getElementById('rec-modal'));
         document.getElementById('rec-custom-add').addEventListener('click', async () => {
             const inp = document.getElementById('rec-custom');
             const label = inp.value.trim();

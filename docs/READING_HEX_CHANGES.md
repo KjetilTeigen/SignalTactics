@@ -17,19 +17,21 @@ label each change. When you stop, it analyzes every byte for you. It exists in
 the web UI and on the command line; both save the same file and print the same
 analysis.
 
-**Web UI:** lock the device in the list, press **RECORD STATES**, then each
-time you change the device press **ON** / **OFF**, or type your own label
-(`worn`, `open`, `playing`...) and press **MARK**. Press **STOP AND ANALYZE**.
+**Web UI:** lock the device in the list and press **RECORD STATES**. After
+each change, type what the device is doing now (`on`, `standby`, `worn`,
+`open`, `playing`, anything) and press Enter. Every label you have used
+becomes a button, so the next time it is one click. Press **STOP AND
+ANALYZE**.
 
 **CLI:**
 
 ```bash
-python3 record_device.py <DEVICE_ID> --labels on,off
+python3 record_device.py <DEVICE_ID>
 ```
 
-Change the device, then type `1` (first label), `2` (second label) or any word,
-and press Enter. Type `s` to stop. `--labels worn,removed` sets your own
-shortcuts, `--seconds 120` stops by itself, and
+After each change, type what the device is doing now and press Enter; `s`
+stops. `--labels on,off` adds `1`/`2` shortcuts, `--seconds 120` stops by
+itself, and
 
 ```bash
 python3 record_device.py --analyze data/recordings/recording_<device>_<time>.jsonl
@@ -39,6 +41,15 @@ analyzes a saved recording again, including one somebody attached to an issue.
 
 **Rule of thumb:** do every change at least twice (on, off, on, off). One
 change cannot tell a state from a counter; two can.
+
+**Marking late is fine.** Everyone presses the remote, watches the device, and
+only then types the label, a few seconds after the device changed. The analysis
+moves each label back to the moment the device's broadcast actually changed (or
+forward, if you labelled just before changing it) and says so in the report:
+
+```text
+'on' marked at 23.4 s; the device changed 4.7 s before, at 18.7 s: using that
+```
 
 ### What the analysis tells you
 
@@ -159,10 +170,46 @@ UUIDs (1): 0000FEB9
    signature (`15 13 17`, seen on other LG TVs) only appears after a longer
    time on than 11 seconds.
 
-### The next experiment (two minutes)
+### Second session: the recorder settles it
 
-Use the recorder: `python3 record_device.py <UUID> --labels on,off` (or
-RECORD STATES in the UI), and press the labels as you go.
+The same TV, recorded with RECORD STATES: standby, on, standby, with the labels
+typed about five seconds after each change. The recorder moved them to the
+real changes and reported:
+
+```text
+'on' marked at 23.4 s; the device changed 4.7 s before, at 18.7 s: using that
+'standby' marked at 38.2 s; the device changed 5.1 s before, at 33.1 s: using that
+
+MFG 0x00C4 (LG Electronics), 7 bytes, 46 packets
+  byte 0   EVENT COUNTER    07 -> 08 -> 09 (changes only when you change the device)
+           parity follows your labels: on = even, standby = odd
+  byte 2   STATE            baseline = 14, on = 15, standby = 14
+  byte 3   STATE            baseline = 12, on = 13, standby = 12
+  byte 4   STATE            baseline = 16, on = 17, standby = 16
+
+SVC 0xFC52, 16 bytes, 27 packets
+  only seen under: on   (share of packets: baseline 0%, on 55%, standby 18%)
+```
+
+What that settles:
+
+- **Bytes 2 to 4 are the power state:** `15 13 17` for the whole time the TV
+  was on, `14 12 16` otherwise, exactly the existing LG decoder.
+- **Byte 0's parity is not the state.** In the first session on was odd
+  (`03`, `05`); here on is even (`08`). Between the two sessions the counter
+  moved from `06` to `07` with nobody touching the TV: it counts every power
+  transition, including ones the TV makes by itself (most likely dropping into
+  deep standby). Within one recording the parity looked perfect, which is why
+  every finding needs a second recording.
+- **`0xFC52` is broadcast about every 2.7 s while the TV is on** (55% of the
+  packets), starting a moment before the state bytes switch. The live diff
+  tool only prints a field when it changes, so it showed up once there.
+
+Still unexplained: in the first session the TV was on for 11 seconds without
+ever showing `15 13 17`. Another recording that includes a quick on/off would
+show whether a short power-on skips the signature.
+
+### The original next experiment (kept for reference)
 
 1. Switch the TV **on** and leave it on for at least 60 seconds. Does byte 0
    go to `07` (odd)? Do bytes 2 to 4 change to `15 13 17` after a while? Do
