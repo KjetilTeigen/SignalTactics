@@ -21,12 +21,21 @@ whole 2.4 GHz band, at full power and without adaptive frequency hopping. It
 is clearly visible on a spectrum analyzer and can disturb nearby Wi-Fi. It only
 ever runs during ACTIVE BURST, never in the background.
 
+The inquiry always runs in a short-lived CHILD PROCESS (this file run with
+--inquiry). The OS Bluetooth frameworks are native code: if one of them
+crashes (as IOBluetooth on recent macOS can, from its own Bluetooth thread),
+only the child dies and the scanner keeps running.
+
 inquiry() returns a list of dicts:
     {"address": "AA:BB:CC:DD:EE:FF", "name": str, "cod": int,
      "rssi": int or None, "connected": bool, "source": str}
 """
 import asyncio
+import importlib.util
+import json
+import os
 import platform
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -121,12 +130,12 @@ def available():
     if SYSTEM == "Linux":
         return True, "BlueZ (interleaved with BLE in LIVE mode)"
     if SYSTEM == "Darwin":
-        try:
-            import IOBluetooth  # noqa: F401
+        # Only check that it is installed: never load IOBluetooth into the
+        # scanner process itself (the child process does that).
+        if importlib.util.find_spec("IOBluetooth") is not None:
             return True, "IOBluetooth"
-        except Exception:
-            return False, ("Classic inquiry on macOS needs one extra package: "
-                           "pip install pyobjc-framework-IOBluetooth")
+        return False, ("Classic inquiry on macOS needs one extra package: "
+                       "pip install pyobjc-framework-IOBluetooth")
     if SYSTEM == "Windows":
         try:
             _win_dll()
@@ -137,7 +146,7 @@ def available():
 
 
 async def inquiry(seconds=10):
-    """Run one Classic inquiry (blocking work happens in a thread).
+    """Run one Classic inquiry in a child process.
 
     Returns None on Linux (BlueZ handles Classic itself), otherwise a list.
     Concurrent calls wait for the running inquiry instead of starting another.
@@ -145,19 +154,69 @@ async def inquiry(seconds=10):
     global _LOCK
     if SYSTEM == "Linux":
         return None
+    if SYSTEM not in ("Darwin", "Windows"):
+        raise RuntimeError(f"Classic inquiry is not supported on {SYSTEM}")
     if _LOCK is None:
         _LOCK = asyncio.Lock()
     async with _LOCK:
+        return await _run_child(seconds)
+
+
+_RESULT_MARK = "ST_CLASSIC_RESULT "
+
+
+async def _run_child(seconds, script=None):
+    """Run `python st_classic.py --inquiry N` and parse its one-line JSON result."""
+    script = script or os.path.abspath(__file__)
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, script, "--inquiry", str(int(seconds)),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=seconds + 40)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        raise RuntimeError("the inquiry did not finish in time and was stopped")
+    for line in reversed(out.decode("utf-8", "replace").splitlines()):
+        if line.startswith(_RESULT_MARK):
+            res = json.loads(line[len(_RESULT_MARK):])
+            if not res.get("ok"):
+                raise RuntimeError(res.get("error") or "unknown error")
+            return res.get("devices") or []
+    rc = proc.returncode
+    how = f"signal {-rc}" if rc is not None and rc < 0 else f"exit code {rc}"
+    tail = err.decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
+    raise RuntimeError(f"the operating system's Bluetooth framework crashed during the "
+                       f"inquiry ({how}); the scanner kept running. {tail[0]}".strip())
+
+
+def _child_main(argv):
+    """Entry point of the child process: one inquiry, one JSON line, exit."""
+    try:
+        seconds = int(argv[argv.index("--inquiry") + 1])
+    except (ValueError, IndexError):
+        seconds = 10
+    try:
         if SYSTEM == "Darwin":
-            return await asyncio.to_thread(_mac_inquiry, seconds)
-        if SYSTEM == "Windows":
-            return await asyncio.to_thread(_win_inquiry, seconds)
-    raise RuntimeError(f"Classic inquiry is not supported on {SYSTEM}")
+            recs = _mac_inquiry(seconds)
+        elif SYSTEM == "Windows":
+            recs = _win_inquiry(seconds)
+        else:
+            recs = []
+        out = {"ok": True, "devices": recs}
+    except Exception as e:
+        out = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    sys.stdout.write(_RESULT_MARK + json.dumps(out) + "\n")
+    sys.stdout.flush()
+    # Exit at once, without tearing objects down: the OS framework may still
+    # deliver late callbacks to the inquiry, which must never meet freed memory.
+    os._exit(0)
 
 
 # --- macOS: IOBluetoothDeviceInquiry -----------------------------------------
 _MAC_DELEGATE = None
 _MAC_STATE = {"found": {}, "done": False}
+_MAC_KEEP = []   # strong references: IOBluetooth calls back into these late
 
 
 def _mac_record(device):
@@ -221,13 +280,15 @@ def _mac_inquiry(seconds):
     _MAC_STATE["done"] = False
     delegate = _mac_delegate_class().alloc().init()
     inq = IOBluetooth.IOBluetoothDeviceInquiry.inquiryWithDelegate_(delegate)
+    _MAC_KEEP.append((inq, delegate))
     inq.setInquiryLength_(max(1, min(int(seconds), 60)))
     inq.setUpdateNewDeviceNames_(True)
     rc = inq.start()
     if rc != 0:
         raise RuntimeError(f"IOBluetooth inquiry did not start (IOReturn {rc}); is Bluetooth on?")
-    # The delegate is called on this thread's run loop, so keep it turning.
-    # Name lookups run after the inquiry itself, hence the extra time.
+    # Keep the run loop turning while the inquiry runs (older macOS delivers the
+    # delegate calls here; newer macOS uses its own Bluetooth queue). Name
+    # lookups run after the inquiry itself, hence the extra time.
     deadline = time.time() + seconds + 10
     loop = NSRunLoop.currentRunLoop()
     while not _MAC_STATE["done"] and time.time() < deadline:
@@ -359,3 +420,7 @@ def _win_inquiry(seconds):
     finally:
         dll.BluetoothFindDeviceClose(handle)
     return found
+
+
+if __name__ == "__main__" and "--inquiry" in sys.argv:
+    _child_main(sys.argv)
