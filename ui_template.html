@@ -52,7 +52,11 @@
         
         #trend-container { background: #0b0e14; border-bottom: 1px solid var(--border); display: none; flex-direction: column; flex-shrink: 0; padding-bottom: 10px;}
         #events-panel { border-bottom: 1px solid var(--border); flex-shrink: 0; max-height: 160px; display: flex; flex-direction: column; }
-        .events-head { font-size: 0.72rem; color: var(--sub); text-transform: uppercase; letter-spacing: 1px; padding: 10px 20px 6px; }
+        .events-head { font-size: 0.72rem; color: var(--sub); text-transform: uppercase; letter-spacing: 1px; padding: 10px 20px 6px; display: flex; justify-content: space-between; align-items: center; }
+        button.events-toggle { width: auto; padding: 1px 8px; margin: 0; font-size: 0.66rem; font-weight: normal; letter-spacing: 1px; text-transform: uppercase; background: transparent; color: var(--sub); border: 1px solid var(--border); border-radius: 4px; }
+        button.events-toggle.has-new { color: #ff9492; border-color: rgba(214,84,92,0.6); }
+        body.events-hidden #events-list { display: none; }
+        .event-alert .event-text { color: #ff9492; font-weight: bold; }
         #events-list { overflow-y: auto; padding: 0 20px 10px; }
         .event-row { font-size: 0.8rem; padding: 4px 0; border-bottom: 1px solid #1a202a; display: flex; gap: 8px; }
         .event-time { color: var(--sub); font-family: monospace; font-size: 0.72rem; flex-shrink: 0; }
@@ -237,7 +241,7 @@
 
     <div class="right-panel">
         <div id="events-panel">
-            <div class="events-head">📋 Events</div>
+            <div class="events-head"><span>📋 Events</span><button id="events-toggle" class="events-toggle" title="Show or hide the events log (it keeps recording either way)">Hide</button></div>
             <div id="events-list"><div class="events-empty">No state changes yet. Turn a TV on/off, or walk up to a locked target.</div></div>
         </div>
         <div id="trend-container">
@@ -1137,12 +1141,37 @@
 
         function escEvent(s){ return String(s).replace(/[&<>\"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c])); }
 
+        // Events panel: Hide/Show is remembered; while hidden, the button counts
+        // what arrived (and turns red if a watchlist alert came in).
+        let eventsHidden = loadPref('eventsHidden', false);
+        let eventsSeenT = Date.now();   // only count what arrives after the page opened
+        function applyEventsHidden(latest) {
+            document.body.classList.toggle('events-hidden', eventsHidden);
+            const b = document.getElementById('events-toggle');
+            if (!b) return;
+            const unseen = eventsHidden ? (latest || []).filter(e => e.t > eventsSeenT) : [];
+            b.textContent = eventsHidden ? (unseen.length ? `Show (${unseen.length})` : 'Show') : 'Hide';
+            b.classList.toggle('has-new', unseen.some(e => e.kind === 'alert'));
+        }
+        let lastEvents = [];
+        document.getElementById('events-toggle').addEventListener('click', () => {
+            eventsHidden = !eventsHidden;
+            savePref('eventsHidden', eventsHidden);
+            eventsSeenT = lastEvents.length ? lastEvents[lastEvents.length - 1].t : Date.now();
+            applyEventsHidden(lastEvents);
+        });
+        applyEventsHidden([]);
+
         function renderEvents(events) {
             if (!events || !events.length) return;
+            lastEvents = events;
+            if (!eventsHidden) eventsSeenT = events[events.length - 1].t;
+            applyEventsHidden(events);
             const list = document.getElementById('events-list');
             list.innerHTML = events.slice().reverse().map(e => {
                 const t = new Date(e.t).toLocaleTimeString();
-                const cls = e.kind === 'proximity' ? 'event-row event-proximity' : 'event-row';
+                const cls = e.kind === 'proximity' ? 'event-row event-proximity'
+                          : e.kind === 'alert' ? 'event-row event-alert' : 'event-row';
                 let txt = escEvent(e.text);
                 const arrow = String(e.text).lastIndexOf(' -> ');
                 if (e.kind === 'state' && arrow > 0) {

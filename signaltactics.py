@@ -16,9 +16,11 @@ from bleak import BleakScanner, BleakClient
 from bleak.exc import BleakError
 
 try:
-    from decoders.BT_GATT import decode_gatt_characteristic, DANGER_SERVICES
+    from decoders.BT_GATT import is_safe_read, decode_gatt_characteristic, DANGER_SERVICES
 except ImportError:
     DANGER_SERVICES = ["00001812"]
+    def is_safe_read(uuid):
+        return False    # without the decoder table, read nothing (no pairing prompts)
     def decode_gatt_characteristic(uuid, raw_bytes):
         return {"label": "HEX", "formatted": f"HEX: {raw_bytes.hex().upper()}", "promote_to_intel": False}
 
@@ -59,6 +61,32 @@ GATT_TAG = "GATT: "   # prefix for tags learned by Deep Interrogate (kept across
 # Tags that come from somewhere other than the advertisement (Deep Interrogate,
 # a linked Classic inquiry): a new BLE packet must not wipe them.
 KEEP_TAG_PREFIXES = (GATT_TAG, "BT CLASSIC", "CLASSIC SERVICES:", "CLASSIC ADDR:")
+
+
+# Devices worth a look: an event is logged when one appears, and again if it
+# comes back after being gone for WATCH_REAPPEAR_S. (tag substring, event text)
+WATCHLIST = (
+    ("FLIPPER ZERO", "Flipper Zero detected"),
+    ("FINDMY OFFLINE BEACON", "Find My device in separated mode detected"),
+)
+WATCH_REAPPEAR_S = 600
+WATCH_SEEN = {}     # address -> last time it was seen with a watchlist tag
+
+
+def check_watchlist(addr, dev):
+    tags = " | ".join(dev.get("intel", [])).upper()
+    for needle, text in WATCHLIST:
+        if needle in tags:
+            now = time.time()
+            last = WATCH_SEEN.get(addr)
+            if last is None or now - last > WATCH_REAPPEAR_S:
+                rssi = dev.get("rssi")
+                where = f" ({rssi:.0f} dBm, ~{dev.get('distance', 0):.1f} m)" if isinstance(rssi, (int, float)) else ""
+                log_event(addr, dev.get("name", ""), "alert", f"{text}: {dev.get('name', addr)}{where}")
+            WATCH_SEEN[addr] = now
+            if len(WATCH_SEEN) > 5000:
+                WATCH_SEEN.clear()
+            return
 
 
 def state_tag_of(tags):
@@ -211,6 +239,8 @@ def master_telemetry_callback(device, adv):
     dev["distance"] = calc_dist(smooth_rssi, tx_power)
     dev["last_seen"] = time.time()
     
+    check_watchlist(addr, dev)
+
     # --- Behaviour decoding: emit events when a device changes state ---
     _dname = dev.get("name", "")
     _state_tag = state_tag_of(dev.get("intel", []))
@@ -591,35 +621,52 @@ async def handle_active_burst(request):
 # --- DEEP INTERROGATION ENGINE ---
 # ==========================================
 async def _interrogate_logic(mac):
+    """Connect, map the whole GATT tree, but READ only standard public
+    characteristics (decoders/BT_GATT.py SAFE_READ_UUIDS). Reading a protected
+    vendor characteristic makes the OS start pairing on its own, so those are
+    listed, not read. ble_interrogator.py is the read-everything tool for your
+    own devices."""
     try:
         async with BleakClient(mac, timeout=10.0) as client:
             if not client.is_connected:
                 SHARED_DEVICES[mac]["gatt_data"] = ["Connection Failed / Target rejected."]
                 return
 
-            gatt_log = ["CONNECTED. Extracting GATT..."]
-            
+            gatt_log = ["CONNECTED. Mapping GATT (standard characteristics read, vendor ones listed only)"]
+            n_read = n_skipped = 0
             for service in client.services:
                 short_svc = service.uuid.split('-')[0].zfill(8).lower()
-                if short_svc in DANGER_SERVICES: continue
-
+                if short_svc in DANGER_SERVICES:
+                    gatt_log.append(f"[{short_svc}] skipped (HID service)")
+                    continue
+                gatt_log.append(f"[{short_svc}] {service.description or 'service'}")
                 for char in service.characteristics:
-                    if "read" in char.properties:
-                        try:
-                            await asyncio.sleep(0.05)
-                            payload = await client.read_gatt_char(char.uuid)
-                            res = decode_gatt_characteristic(char.uuid, bytes(payload))
-                            decoded = res["formatted"]
-                            gatt_log.append(f"└{decoded}")
-                            
-                            if res["promote_to_intel"]:
-                                badge = f"{GATT_TAG}{decoded}"
-                                if badge not in SHARED_DEVICES[mac]["intel"]:
-                                    SHARED_DEVICES[mac]["intel"].append(badge)
-                        except: pass
-
+                    short_chr = char.uuid.split('-')[0].zfill(8).lower()
+                    props = ",".join(char.properties)
+                    if "read" not in char.properties:
+                        gatt_log.append(f"  {short_chr} ({props})")
+                        continue
+                    if not is_safe_read(char.uuid):
+                        n_skipped += 1
+                        gatt_log.append(f"  {short_chr} ({props}) not read: vendor characteristic, reading could ask to pair")
+                        continue
+                    try:
+                        await asyncio.sleep(0.05)
+                        payload = await client.read_gatt_char(char.uuid)
+                        res = decode_gatt_characteristic(char.uuid, bytes(payload))
+                        decoded = res["formatted"]
+                        gatt_log.append(f"  {decoded}")
+                        n_read += 1
+                        if res["promote_to_intel"]:
+                            badge = f"{GATT_TAG}{decoded}"
+                            if badge not in SHARED_DEVICES[mac]["intel"]:
+                                SHARED_DEVICES[mac]["intel"].append(badge)
+                    except Exception as e:
+                        gatt_log.append(f"  {short_chr} read failed: {e}")
+            gatt_log.append(f"DONE. Read {n_read} standard characteristic(s); left {n_skipped} vendor "
+                            f"characteristic(s) unread to avoid pairing prompts.")
             SHARED_DEVICES[mac]["gatt_data"] = gatt_log
-            
+
     except BleakError as e:
         SHARED_DEVICES[mac]["gatt_data"] = [f"BLE Stack Rejected: {str(e)}"]
 

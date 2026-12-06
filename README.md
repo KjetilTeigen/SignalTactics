@@ -38,7 +38,8 @@ The scanner is still a bit crude and under active development, but it already wo
   - **GHOST** - raw, bare-metal passive HCI sniffing on Linux (nothing is transmitted; you are a pure receiver). Great for a WLAN Pi.
 - **A modular decoder library** (`decoders/`) that turns manufacturer payloads and GATT characteristics into human-readable intel: power states, beacon types, battery %, firmware revisions, temperatures, heart rate and more.
 - **Vendor identification** from the IEEE OUI database.
-- **Deep interrogation.** Safely connect to a target, walk its full GATT tree, read characteristics and wiretap live notifications, without triggering pairing prompts.
+- **Deep interrogation.** Connect to a target and map its full GATT tree. The web UI reads only standard public characteristics (name, battery, model, serial, firmware, manufacturer) and lists every vendor characteristic without reading it, because reading a protected one makes the operating system start pairing on its own (you would get a pairing prompt, as a Flipper Zero shows). Connecting is still an active, visible act. `ble_interrogator.py` reads everything and wiretaps notifications, for your own devices.
+- **Watchlist alerts.** A Flipper Zero, or a Find My device in separated mode, gets its own red line in the Events feed when it shows up, and again if it comes back after 10 minutes away.
 - **Automatic capture + replay.** Every device snapshot (with its decoded state) and every state change is saved to daily files under `data/` as you scan, and can be replayed in the UI later. See [Where your files land](#-where-your-files-land).
 - **Bluetooth Classic and BLE.** On Linux, LIVE mode hears both. See [what each mode hears](#-classic-and-ble-what-each-mode-hears).
 
@@ -214,6 +215,8 @@ The search box understands a small query language. Press `/` to jump to it and `
 | `rssi>-70`, `dist<2`, `seen<30` | by signal, distance, or seconds since last heard |
 | `is:new`, `is:near`, `is:named`, `is:classic`, `-is:anon` | by flag; a leading `-` excludes |
 | `is:on`, `is:standby`, `is:off`, `is:stateful` | by decoded state (`is:stateful` = any device with a state) |
+
+The **Events** panel can be hidden with its Hide button; it keeps recording, and the button counts what arrived meanwhile (red if a watchlist alert came in).
 
 **Hide anonymous** drops rotating and unidentifiable addresses, **Hide stale** drops anything not heard for 60 seconds, and **Details** shows the raw telemetry (manufacturer data, UUIDs, service data) on every row. Group by type, by vendor, or not at all. Click **Hide radar** for a full-width list with extra columns (type, decoded state, last heard, first seen) and live session statistics: devices heard right now, new in the last five minutes, and every address and named device seen this session. Your view settings are remembered in the browser.
 

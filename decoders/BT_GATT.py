@@ -57,6 +57,33 @@ SIG_DECODERS = {
 }
 
 # Services that trigger OS PIN/pairing prompts on Linux BlueZ or macOS CoreBluetooth if read blindly
+# Standard Bluetooth SIG characteristics that are public by design: the web
+# UI's Deep Interrogate reads ONLY these. Reading anything else (vendor
+# characteristics, e.g. a Flipper Zero's serial/RPC service) can make the
+# device answer "insufficient authentication", and the operating system then
+# starts pairing on its own: a pairing prompt on the host and/or the device.
+SAFE_READ_UUIDS = {
+    "00002a00",  # Device Name
+    "00002a01",  # Appearance
+    "00002a19",  # Battery Level
+    "00002a23",  # System ID
+    "00002a24",  # Model Number
+    "00002a25",  # Serial Number
+    "00002a26",  # Firmware Revision
+    "00002a27",  # Hardware Revision
+    "00002a28",  # Software Revision
+    "00002a29",  # Manufacturer Name
+    "00002a50",  # PnP ID
+}
+SIG_BASE_SUFFIX = "-0000-1000-8000-00805f9b34fb"
+
+
+def is_safe_read(uuid):
+    """True for a standard, public SIG characteristic (see SAFE_READ_UUIDS)."""
+    u = str(uuid).lower()
+    return u.endswith(SIG_BASE_SUFFIX) and u.split("-")[0].zfill(8) in SAFE_READ_UUIDS
+
+
 DANGER_SERVICES = [
     "00001812", # HID (Keyboards/Mice)
 ]
