@@ -10,14 +10,17 @@ There are three ways to help, in rough order of effort.
 
 This is the most valuable thing you can do, and it takes two minutes.
 
-1. Run a capture of the device you're curious about:
+1. Capture the device you're curious about. Best, if you can switch it yourself: **record it** while you change it, labelling each change:
+   ```bash
+   python3 record_device.py <TARGET_ID> --labels on,off   # or RECORD STATES in the web UI
+   ```
+   Otherwise a snapshot is fine:
    ```bash
    python raw_ble.py <TARGET_ID>        # quick snapshot
-   # or, for a device you can connect to:
-   python ble_interrogator.py           # pick the target, it saves data/gatt/gatt_profile_<ID>.json
+   python ble_interrogator.py           # for a device you can connect to: saves data/gatt/gatt_profile_<ID>.json
    ```
 2. [Open a **New device capture** issue](../../issues/new/choose).
-3. Paste the terminal output (or attach the `gatt_profile_*.json`). Tell us what the device is and, if you can, what it was *doing* (on, off, sleeping, playing, pairing).
+3. Attach the recording from `data/recordings/` (it only holds that one device), or paste the terminal output / attach the `gatt_profile_*.json`. Tell us what the device is and what it was *doing* (on, off, sleeping, playing, pairing).
 
 That's it. Someone in the community (or the maintainer) can turn it into a decoder.
 

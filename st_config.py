@@ -59,6 +59,7 @@ DATA_DIR = os.path.abspath(os.path.expanduser(
     os.environ.get("SIGNALTACTICS_DATA") or os.path.join(BASE_DIR, "data")))
 CAPTURE_DIR = os.path.join(DATA_DIR, "captures")  # capture_<date>.jsonl, events_<date>.jsonl
 GATT_DIR = os.path.join(DATA_DIR, "gatt")         # gatt_profile_<id>.json
+RECORDING_DIR = os.path.join(DATA_DIR, "recordings")  # recording_<device>_<time>.jsonl (one device only)
 OUI_FILE = os.path.join(DATA_DIR, "oui.csv")      # IEEE vendor database (downloaded once)
 
 
@@ -73,7 +74,7 @@ def events_path(date_str):
 
 
 def ensure_data_dirs():
-    for d in (DATA_DIR, CAPTURE_DIR, GATT_DIR):
+    for d in (DATA_DIR, CAPTURE_DIR, GATT_DIR, RECORDING_DIR):
         os.makedirs(d, exist_ok=True)
     # Older versions downloaded oui.csv next to the code: move it, do not re-download.
     old = os.path.join(BASE_DIR, "oui.csv")

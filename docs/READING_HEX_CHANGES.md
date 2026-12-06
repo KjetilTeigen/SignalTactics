@@ -1,87 +1,98 @@
 # Reading hex changes: how to decode a device's state
 
-This is the core skill behind every state decoder in SignalTactics. You make a
-device change state on purpose, watch which bytes of its advertisement change,
-and prove which byte means what. No connection, no pairing, no special
-hardware: just `hex_diff_analyzer.py` and a device you own.
+This is the core skill behind every state decoder in SignalTactics: make a
+device change state on purpose, record what it broadcasts, and prove which
+byte means what. No connection, no pairing, no special hardware, and it works
+for any kind of device and any kind of state: on/off, worn/removed,
+open/closed, playing/paused, charging, anything you can switch yourself.
 
 The second half is a real worked example: an LG OLED TV switched on and off.
 
 ---
 
-## The method
+## The quick way: the recorder
 
-### 1. Find your device
+The recorder keeps **every** packet of one device while you change it, and you
+label each change. When you stop, it analyzes every byte for you. It exists in
+the web UI and on the command line; both save the same file and print the same
+analysis.
 
-Run the scanner (or `python3 raw_ble.py`) and note your device's ID: a MAC
-address on Linux and Windows, a CoreBluetooth UUID on macOS (macOS hides real
-BLE addresses and gives every device a per-computer UUID instead).
+**Web UI:** lock the device in the list, press **RECORD STATES**, then each
+time you change the device press **ON** / **OFF**, or type your own label
+(`worn`, `open`, `playing`...) and press **MARK**. Press **STOP AND ANALYZE**.
 
-### 2. Start the diff and record a baseline
+**CLI:**
 
 ```bash
-python3 hex_diff_analyzer.py <DEVICE_ID>
+python3 record_device.py <DEVICE_ID> --labels on,off
 ```
 
-Leave the device alone for at least 10 to 20 seconds first. Every line prints
-the payload; when bytes change, the tool marks them (`[04->05]`) and lists them
-(`Byte 0: 0x04 -> 0x05`).
+Change the device, then type `1` (first label), `2` (second label) or any word,
+and press Enter. Type `s` to stop. `--labels worn,removed` sets your own
+shortcuts, `--seconds 120` stops by itself, and
 
-What changes **while you do nothing** is not state: rolling counters,
-encryption salts, random identifiers. Write those byte positions down and
-ignore them from now on.
+```bash
+python3 record_device.py --analyze data/recordings/recording_<device>_<time>.jsonl
+```
 
-### 3. Change one thing, and note the time
+analyzes a saved recording again, including one somebody attached to an issue.
 
-Press one button: power on, put the watch on, open the lid. Note the clock time
-(the tool timestamps every line, so you can match your action to the output).
-Change only one thing at a time.
+**Rule of thumb:** do every change at least twice (on, off, on, off). One
+change cannot tell a state from a counter; two can.
 
-### 4. Find the bytes that moved at your action
+### What the analysis tells you
 
-The candidates are the bytes that changed at the moment you acted and not
-during the baseline.
+For every manufacturer field and service-data field, byte by byte:
 
-### 5. State or counter? Repeat the change
+| Verdict | Meaning | What to do |
+| :--- | :--- | :--- |
+| `STATE` | The byte has one value per label, the same every time | Decode it directly |
+| `EVENT COUNTER` | Changes only when you change the device, and keeps climbing. If it says *parity follows your labels*, odd and even map to your states | Decode the parity, or log each change as an event |
+| `bit N follows your labels` | One bit of a busy byte is a flag (typical for wearables) | Decode that bit |
+| `ROLLING COUNTER` | Climbs on its own, also between your changes | Ignore |
+| `NOISE` | Changes on its own without a pattern | Ignore |
+| `CHANGES ... not consistent yet` | It moved with your changes, but not the same way every time | Record again, longer or with more cycles |
 
-This is the step people skip, and it decides everything:
+It also lists service UUIDs and fields that only appear under some labels (a
+TV that adds audio/video services when on, a wake-up packet), and drafts the
+decoder for the community section of `decoders/passive.py`, ready to paste.
+Check the draft against a second recording before you open a pull request.
 
-| What you see when you repeat ON, OFF, ON, OFF | What the byte is |
-| :--- | :--- |
-| The byte goes back to the same value each time (`01`, `00`, `01`, `00`) | A **state**: decode the values directly |
-| The byte keeps climbing (`05`, `06`, `07`, `08`) | A **counter of events**: it tells you *that* something changed, not *what* |
-| The byte changes on every packet, action or not | Noise or a rolling counter: ignore it |
+The file in `data/recordings/` only holds the one device you recorded, so it is
+safe to attach to a "New device capture" issue.
 
-A counter can still carry state, for example if odd always means on and even
-always means off. Only repeated cycles can show that.
+`hex_diff_analyzer.py <DEVICE_ID>` is still there as a live byte-by-byte viewer
+when you just want to watch.
 
-### 6. Watch for interleaved packets
+---
 
-Many devices take turns between two or three different advertisements (one
-with a manufacturer payload, one with service UUIDs, a scan response with the
-name). The tool keeps one baseline per manufacturer ID and one per service-data
-UUID, so a real byte change is always marked with `CHANGED`. It also prints a
-line whenever the list of advertised UUIDs differs from the previous packet,
-so packets that take turns show up as lines that flip back and forth
-(`UUIDs (1)`, `UUIDs (0)`, `UUIDs (1)`...). Those are not state changes.
+## The method by hand (what the recorder does for you)
 
-### 7. Write down observations and hypotheses separately
+1. **Baseline.** Leave the device alone for 10 to 20 seconds. Whatever changes
+   now is not state (rolling counters, salts, random IDs): ignore those bytes.
+2. **One change at a time,** and note the time of each.
+3. **Correlate.** Candidates are the bytes that moved at your change and not
+   during the baseline.
+4. **State or counter? Repeat the change.** This decides everything:
 
-"Byte 0 went 04 to 05 when I pressed power" is an observation. "Byte 0 is the
-power state" is a hypothesis until step 5 confirms it.
+   | When you repeat ON, OFF, ON, OFF the byte... | It is |
+   | :--- | :--- |
+   | goes back to the same value each time (`01`, `00`, `01`, `00`) | a **state** |
+   | keeps climbing (`05`, `06`, `07`, `08`) | an **event counter**: it says *that* something changed; its parity may carry the state |
+   | changes on every packet, change or not | a rolling counter or noise |
 
-### 8. Turn it into a decoder (only confirmed values)
-
-Report the state as one `POWER:`, `STATUS:` or `MGMT:` tag (see
-[ADDING_DECODERS.md](ADDING_DECODERS.md#reporting-a-state-the-important-part)).
-Emit a state only for byte values you have confirmed; say nothing for unknown
-values, so the state never flaps.
-
-### 9. Share it safely
-
-Open a "New device capture" issue or a pull request with the lines from your
-own device only. Redact the last three octets of any address
-(`XX:XX:XX:**:**:**`).
+5. **Interleaved packets.** Many devices take turns between two or three
+   advertisements (one with a manufacturer payload, one with service UUIDs, a
+   scan response with the name). A field that comes and goes between packets
+   is not a state change.
+6. **Observations and hypotheses separately.** "Byte 0 went 04 to 05 when I
+   pressed power" is an observation. "Byte 0 is the power state" is a
+   hypothesis until step 4 confirms it.
+7. **Decode only confirmed values,** as one `POWER:`, `STATUS:` or `MGMT:` tag
+   (see [ADDING_DECODERS.md](ADDING_DECODERS.md#reporting-a-state-the-important-part)),
+   so the state never flaps on an unknown value.
+8. **Share safely:** your own device only, last three octets of any address
+   redacted (`XX:XX:XX:**:**:**`).
 
 ---
 
@@ -149,6 +160,9 @@ UUIDs (1): 0000FEB9
    time on than 11 seconds.
 
 ### The next experiment (two minutes)
+
+Use the recorder: `python3 record_device.py <UUID> --labels on,off` (or
+RECORD STATES in the UI), and press the labels as you go.
 
 1. Switch the TV **on** and leave it on for at least 60 seconds. Does byte 0
    go to `07` (odd)? Do bytes 2 to 4 change to `15 13 17` after a while? Do

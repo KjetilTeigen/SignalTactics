@@ -25,6 +25,21 @@
         button.hunt { background: var(--accent); border: none; margin-bottom: 8px; }
         button.hunt:hover { background: #c4444c; }
         .burst-note { font-size: 0.68rem; color: var(--sub); line-height: 1.35; margin-top: 4px; }
+        .rec-panel { margin-top: 8px; padding: 8px; border: 1px solid rgba(214,84,92,0.45); border-radius: 6px; background: rgba(214,84,92,0.06); }
+        .rec-status { font-family: monospace; font-size: 0.75rem; color: #ff9492; margin-bottom: 6px; word-break: break-word; }
+        .rec-status::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e06c72; margin-right: 6px; animation: recBlink 1s infinite; }
+        @keyframes recBlink { 50% { opacity: 0.2; } }
+        .rec-row { display: flex; gap: 6px; margin-bottom: 6px; }
+        .rec-row button, .rec-row input { flex: 1; min-width: 0; }
+        button.rec-label { padding: 6px; font-size: 0.8rem; }
+        #rec-custom { background: #0d1117; border: 1px solid var(--border); color: white; border-radius: 6px; padding: 6px; font-size: 0.8rem; }
+        .rec-hint { font-size: 0.66rem; color: var(--sub); line-height: 1.3; margin-top: 4px; }
+        .rec-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+        .rec-modal-box { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; width: min(900px, 92vw); max-height: 86vh; display: flex; flex-direction: column; }
+        .rec-modal-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; font-size: 0.75rem; letter-spacing: 1px; color: var(--sub); border-bottom: 1px solid var(--border); }
+        #rec-report { margin: 0; padding: 14px; overflow: auto; font-size: 0.78rem; line-height: 1.45; color: var(--text); white-space: pre; }
+        .rec-modal-foot { padding: 10px 14px; border-top: 1px solid var(--border); font-size: 0.8rem; }
+        .rec-modal-foot a { color: #58a6ff; }
         button.danger-outline { background: transparent; border: 1px solid rgba(214,84,92,0.6); color: #e06c72; }
         button.danger-outline:hover { background: rgba(214,84,92,0.12); }
         td.type-cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -208,12 +223,33 @@
             <div id="hud-meta" style="font-size: 0.85rem; color: var(--sub)">RSSI: -- | VEL: -- | TX: --</div>
             
             <button id="btn-interrogate" style="background:#1f6feb; border:none; margin-top:10px; color:white; font-weight:bold;">⚡ DEEP INTERROGATE</button>
-            <div style="font-size:0.68rem; color:var(--sub); margin-top:6px; line-height:1.3;">Connects briefly to read public GATT info. Skips HID (keyboards/mice). Normally invisible to the target: no pairing prompt.</div>
+            <div style="font-size:0.68rem; color:var(--sub); margin-top:6px; line-height:1.3;">Connects briefly and maps the GATT tree. Reads only standard public characteristics; vendor ones are listed, not read, to avoid pairing prompts. Connecting is visible to the device.</div>
+            <button id="btn-record" style="margin-top:8px;" title="Record every packet of this device while you change its state, then see which bytes follow your labels">RECORD STATES</button>
+            <div id="rec-panel" class="rec-panel" style="display:none;">
+                <div id="rec-status" class="rec-status">REC</div>
+                <div class="rec-row">
+                    <button class="rec-label" data-label="on">ON</button>
+                    <button class="rec-label" data-label="off">OFF</button>
+                </div>
+                <div class="rec-row">
+                    <input id="rec-custom" type="text" maxlength="40" placeholder="other: worn, open, playing...">
+                    <button id="rec-custom-add" class="rec-label">MARK</button>
+                </div>
+                <button id="rec-stop" class="danger-outline">STOP AND ANALYZE</button>
+                <div class="rec-hint">Change the device, then press what you did. Do each change at least twice (on, off, on, off).</div>
+            </div>
             <button id="btn-finder" onclick="toggleFinder()" style="margin-top:8px;">🔇 Finder beep</button>
             <div id="hud-gatt" style="text-align:left; font-family:monospace; font-size:0.75rem; color:var(--green); margin-top:10px; max-height:150px; overflow-y:auto; display:none; background:rgba(0,0,0,0.5); padding:8px; border-radius:4px; border-left: 2px solid #1f6feb;"></div>
         </div>
 
         <button id="drop-target" class="hunt" style="display:none;">DROP LOCK</button>
+        <div id="rec-modal" class="rec-modal" style="display:none;">
+            <div class="rec-modal-box">
+                <div class="rec-modal-head"><span>RECORDING ANALYSIS</span><button id="rec-modal-close" class="events-toggle">Close</button></div>
+                <pre id="rec-report"></pre>
+                <div class="rec-modal-foot"><a id="rec-download" href="#" download>Download recording (this device only)</a> <span class="rec-hint">Saved in data/recordings/. Attach it to a "New device capture" issue to share.</span></div>
+            </div>
+        </div>
         
         <div style="font-size:0.72rem; color:var(--sub); text-transform:uppercase; letter-spacing:1px; margin-top:15px; margin-bottom:-8px;">Filter by type (click, multi-select)</div>
         <div class="legend" id="radar-legend"></div>
@@ -1004,7 +1040,7 @@
                     const gattBox = document.getElementById('hud-gatt');
                     if (t.gatt_data && t.gatt_data.length > 0) {
                         gattBox.style.display = 'block';
-                        gattBox.innerHTML = t.gatt_data.join("<br>");
+                        gattBox.innerHTML = t.gatt_data.map(escEvent).join("<br>");   // device-supplied text: escape
                     } else {
                         gattBox.style.display = 'none';
                     }
@@ -1027,9 +1063,9 @@
                     const minRssi = Math.min(...rssis);
                     const maxRssi = Math.max(...rssis);
                     
-                    document.getElementById('stat-min').innerText = minRssi + " dBm";
-                    document.getElementById('stat-max').innerText = maxRssi + " dBm";
-                    document.getElementById('stat-last').innerText = rssis[rssis.length - 1] + " dBm";
+                    document.getElementById('stat-min').innerText = Number(minRssi).toFixed(1) + " dBm";
+                    document.getElementById('stat-max').innerText = Number(maxRssi).toFixed(1) + " dBm";
+                    document.getElementById('stat-last').innerText = Number(rssis[rssis.length - 1]).toFixed(1) + " dBm";
 
                     Plotly.react('trend-box', [{ x: times, y: rssis, type: 'scatter', mode: 'lines', line: {color: '#5cd65c', width: 2, shape: 'spline'} }], 
                     { 
@@ -1142,6 +1178,59 @@
 
         function escEvent(s){ return String(s).replace(/[&<>\"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c])); }
 
+        // ================= STATE RECORDER =================
+        let recState = null;
+        async function recPost(path, body) {
+            try {
+                const r = await fetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {}) });
+                return await r.json();
+            } catch (e) { return { ok: false, msg: String(e) }; }
+        }
+        function recRender(st) {
+            recState = st;
+            const btn = document.getElementById('btn-record'), panel = document.getElementById('rec-panel');
+            if (!btn || !panel) return;
+            btn.style.display = st ? 'none' : 'block';
+            panel.style.display = st ? 'block' : 'none';
+            if (st) {
+                const marks = st.marks.length ? ` | marks: ${st.marks.join(', ')}` : ' | no marks yet';
+                document.getElementById('rec-status').textContent =
+                    `REC ${st.name || st.device}  ${Math.round(st.seconds)} s, ${st.packets} packets, now: ${String(st.label).toUpperCase()}${marks}`;
+            }
+        }
+        document.getElementById('btn-record').addEventListener('click', async () => {
+            if (currentTarget === "NONE") return;
+            const r = await recPost('/api/record/start', { mac: currentTarget, labels: ['on', 'off'] });
+            if (r.recording) recRender(r.recording);
+        });
+        document.querySelectorAll('#rec-panel .rec-label[data-label]').forEach(b => b.addEventListener('click', async () => {
+            const r = await recPost('/api/record/mark', { label: b.dataset.label });
+            if (r.recording) recRender(r.recording);
+        }));
+        document.getElementById('rec-custom-add').addEventListener('click', async () => {
+            const inp = document.getElementById('rec-custom');
+            const label = inp.value.trim();
+            if (!label) return;
+            const r = await recPost('/api/record/mark', { label });
+            inp.value = '';
+            if (r.recording) recRender(r.recording);
+        });
+        document.getElementById('rec-custom').addEventListener('keydown', e => {
+            if (e.key === 'Enter') document.getElementById('rec-custom-add').click();
+        });
+        document.getElementById('rec-stop').addEventListener('click', async () => {
+            const r = await recPost('/api/record/stop');
+            recRender(null);
+            document.getElementById('rec-report').textContent = r.ok ? r.report : (r.msg || 'Recording failed.');
+            const dl = document.getElementById('rec-download');
+            dl.style.display = r.ok ? 'inline' : 'none';
+            if (r.ok) { dl.href = '/api/record/file?name=' + encodeURIComponent(r.file); dl.setAttribute('download', r.file); }
+            document.getElementById('rec-modal').style.display = 'flex';
+        });
+        document.getElementById('rec-modal-close').addEventListener('click', () => {
+            document.getElementById('rec-modal').style.display = 'none';
+        });
+
         // Events panel: Hide/Show is remembered; while hidden, the button counts
         // what arrived (and turns red if a watchlist alert came in).
         let eventsHidden = loadPref('eventsHidden', false);
@@ -1214,6 +1303,7 @@
                 }
                 globalData = Object.values(d.devices);
                 sessionStats = d.stats || null;
+                recRender(d.recording || null);
                 renderEvents(d.events);
                 updateUI();
             } catch(e) { console.error(e); }

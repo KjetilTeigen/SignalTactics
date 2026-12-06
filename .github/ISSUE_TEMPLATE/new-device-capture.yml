@@ -34,7 +34,7 @@ body:
     id: capture
     attributes:
       label: Capture output
-      description: "Paste the output of raw_ble.py / ble_interrogator.py, or attach a gatt_profile_*.json (saved in data/gatt/)."
+      description: "Best: attach a recording from record_device.py or RECORD STATES (data/recordings/, one device only). Or paste the output of raw_ble.py / ble_interrogator.py, or attach a gatt_profile_*.json (data/gatt/)."
       render: text
     validations:
       required: true

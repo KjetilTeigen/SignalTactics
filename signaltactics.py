@@ -1,6 +1,7 @@
 import asyncio
 import time
 import json
+import re
 import urllib.request
 import csv
 import io
@@ -31,12 +32,13 @@ IS_LINUX = platform.system() == "Linux"
 from st_config import (
     HCI_COMMAND_PKT, HCI_EVENT_PKT, OGF_LE_CTL,
     OCF_LE_SET_EXT_SCAN_PARAM, OCF_LE_SET_EXT_SCAN_ENABLE, SOL_HCI, HCI_FILTER,
-    APP_CONFIG, HOST_LABEL, DATA_DIR, capture_path, events_path, TX_POWER_1M, PATH_LOSS_EXP, MAX_HISTORY,
+    APP_CONFIG, HOST_LABEL, DATA_DIR, RECORDING_DIR, capture_path, events_path, TX_POWER_1M, PATH_LOSS_EXP, MAX_HISTORY,
     MFG_DICT, COMMON_UUIDS, APPEARANCE_DICT,
 )
 from st_vendor import load_oui, download_oui, get_vendor
 from st_utils import KalmanFilter, calc_dist, parse_uuids, parse_cod
 import st_classic
+import st_recorder
 import decoders.registry as decoder_registry
 import decoders.passive as decoders_passive
 
@@ -122,6 +124,12 @@ def log_event(mac, name, kind, text):
 def master_telemetry_callback(device, adv):
     # 1. Capture basic telemetry
     addr = device.address
+    rec = ACTIVE_RECORDING
+    if rec is not None and addr == rec.device:
+        try:
+            rec.add_adv(adv, name=getattr(device, "name", None))   # every raw packet, untouched
+        except Exception:
+            pass
     rssi = adv.rssi
     # RSSI 127 (and any non-negative) is the BLE / CoreBluetooth "unavailable"
     # sentinel, not a real reading (this is the AirTag "positive dB" bug). Reuse
@@ -791,6 +799,60 @@ async def run_interrogation(mac):
     except Exception as e:
         SHARED_DEVICES[mac]["gatt_data"] = [f"Error: {str(e)}"]
 
+# ==========================================
+# --- STATE RECORDER (web UI front end of st_recorder) ---
+# ==========================================
+ACTIVE_RECORDING = None
+_RECORDING_FILE = re.compile(r"^recording_[A-Za-z0-9_-]+\.jsonl$")
+
+
+async def handle_record_start(request):
+    global ACTIVE_RECORDING
+    data = await request.json()
+    mac = data.get("mac")
+    if not mac:
+        return web.json_response({"ok": False, "msg": "no device"}, status=400)
+    if ACTIVE_RECORDING is not None:
+        return web.json_response({"ok": False, "msg": "a recording is already running"}, status=409)
+    name = SHARED_DEVICES.get(mac, {}).get("name", "")
+    ACTIVE_RECORDING = st_recorder.Recording(mac, name=name, tool="SignalTactics web UI",
+                                             settle=float(data.get("settle", 1.0)),
+                                             labels=data.get("labels") or ["on", "off"])
+    return web.json_response({"ok": True, "recording": ACTIVE_RECORDING.status()})
+
+
+async def handle_record_mark(request):
+    data = await request.json()
+    rec = ACTIVE_RECORDING
+    if rec is None:
+        return web.json_response({"ok": False, "msg": "not recording"}, status=409)
+    label = rec.mark(str(data.get("label", ""))[:40])
+    return web.json_response({"ok": bool(label), "recording": rec.status()})
+
+
+async def handle_record_stop(request):
+    global ACTIVE_RECORDING
+    rec, ACTIVE_RECORDING = ACTIVE_RECORDING, None
+    if rec is None:
+        return web.json_response({"ok": False, "msg": "not recording"}, status=409)
+    if not rec.packets:
+        return web.json_response({"ok": False, "msg": "No packets were recorded from this device."})
+    path = rec.save(RECORDING_DIR)
+    report = st_recorder.format_report(st_recorder.analyze(rec, MFG_DICT))
+    log_event(rec.device, rec.name, "record",
+              f"Recording saved: {rec.name or rec.device}, {len(rec.packets)} packets, {len(rec.marks)} labels")
+    return web.json_response({"ok": True, "file": os.path.basename(path), "report": report,
+                              "packets": len(rec.packets)})
+
+
+async def handle_record_file(request):
+    name = request.query.get("name", "")
+    path = os.path.join(RECORDING_DIR, name)
+    if not _RECORDING_FILE.match(name) or not os.path.isfile(path):
+        return web.json_response({"ok": False, "msg": "no such recording"}, status=404)
+    return web.FileResponse(path, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 async def handle_interrogate(request):
     data = await request.json()
     mac = data.get("mac")
@@ -895,6 +957,7 @@ def _data_response(active):
         "serverTime": time.time(),
         "events": EVENTS[-60:],
         "stats": {"seen_total": len(SESSION_SEEN), "named_total": len(SESSION_NAMED), "since": SESSION_START},
+        "recording": ACTIVE_RECORDING.status() if ACTIVE_RECORDING is not None else None,
         "config": {
             "alertThreshold": APP_CONFIG["alert_threshold"],
             "adapters": ", ".join(APP_CONFIG["adapters"]),
@@ -1143,6 +1206,10 @@ async def main():
     app.router.add_post('/api/restart_bt', handle_restart_bt)
     app.router.add_post('/api/active_burst', handle_active_burst)
     app.router.add_post('/api/interrogate', handle_interrogate)
+    app.router.add_post('/api/record/start', handle_record_start)
+    app.router.add_post('/api/record/mark', handle_record_mark)
+    app.router.add_post('/api/record/stop', handle_record_stop)
+    app.router.add_get('/api/record/file', handle_record_file)
     
     # --- START BACKGROUND TASKS ---
     asyncio.create_task(start_scanners())

@@ -92,7 +92,9 @@ Every new state machine makes the state table longer, and that is where you come
 | `st_classic.py` | Bluetooth Classic inquiry for macOS (IOBluetooth) and Windows (Win32 Bluetooth API), plus the Class of Device decoder shared by all platforms. |
 | `ble_interrogator.py` | Standalone cross-platform GATT deep enumerator + live stream wiretapper. Exports a JSON profile per target. |
 | `raw_ble.py` | 12-second one-shot snapshot dumper (Classic + BLE on Linux, BLE on macOS and Windows). The quickest way to grab a raw capture. |
-| `hex_diff_analyzer.py` | Real-time byte-by-byte diff of a device's advertisements. Toggle a device ON/OFF and watch which bytes change. |
+| `record_device.py` | **The state recorder (CLI).** Record one device while you change it (on, off, worn, open...), label each change, and get a byte-by-byte analysis: state bytes, event counters, flag bits, noise, plus a drafted decoder. Also in the web UI as RECORD STATES. |
+| `st_recorder.py` | The recorder and analyzer engine shared by the CLI and the web UI. |
+| `hex_diff_analyzer.py` | Live byte-by-byte viewer of a device's advertisements, for watching rather than recording. |
 | `decoders/passive.py` | **The decoder library**: everything decoded from what devices broadcast. Built-in decoders at the top, the **community decoders** section at the bottom is where new devices go, each credited to whoever contributed it. This is where the magic (and your contributions) live. |
 | `decoders/BT_GATT.py` | Active decoding: what you read from a device after connecting (battery, firmware, temperature, heart rate, ...). |
 | `decoders/registry.py` | Plumbing only: the `@passive_decoder` decorator and the `mfg_payload()` helper. |
@@ -238,7 +240,7 @@ You can help even if you don't write code:
 - **Found a device we can't identify?** Run `python raw_ble.py <its-id>` (or `ble_interrogator.py`), then [open a "New device capture" issue](../../issues/new/choose) and paste the output. Someone will help decode it.
 - **Decoded something yourself?** Add it to the community decoders in `decoders/passive.py` (or a GATT characteristic to `decoders/BT_GATT.py`) and open a pull request.
 - **Tested a platform?** Tell us how it went.
-- **Never decoded anything before?** [`docs/READING_HEX_CHANGES.md`](docs/READING_HEX_CHANGES.md) walks you through it step by step, with a real LG TV switched on and off.
+- **Can you switch a device yourself?** Record it: lock it in the UI and press **RECORD STATES**, or run `python3 record_device.py <id> --labels on,off`. Change it a few times, label each change, and the analysis tells you which bytes carry the state and drafts the decoder. [`docs/READING_HEX_CHANGES.md`](docs/READING_HEX_CHANGES.md) explains it, with a real LG TV example. The recording only holds that one device, so you can attach it to an issue.
 
 Adding a decoder is drop-in: write a small function in the **community decoders** section at the bottom of `decoders/passive.py`, tag it with `@passive_decoder`, put `Contributed by: @your-github-handle` in its docstring, done. One file means one place to look for every device, and your name stays next to your work. Full details, a copy-paste AI prompt, and a list of public decoder sources to learn from are in [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/ADDING_DECODERS.md`](docs/ADDING_DECODERS.md) and [`docs/DECODER_SOURCES.md`](docs/DECODER_SOURCES.md).
 
@@ -282,13 +284,14 @@ This project is for curiosity, home automation, device inventory and learning ho
 - [x] All decoders in one library file, community decoders credited inline
 - [x] Bluetooth Classic inquiry on macOS and Windows during ACTIVE BURST, Class of Device decoded on every platform (needs real-world reports)
 - [x] ACTIVE BURST warns that it transmits, with the spectrum explanation
+- [x] State recorder in the UI and as a CLI: label your changes, get state bytes, event counters, flag bits and a drafted decoder
 - [ ] Grow the decoder library with community captures (see `docs/DECODER_SOURCES.md`)
 - [ ] Decoder test vectors (payload in, expected type and state out) checked automatically on every pull request
 - [x] GHOST listens 100% of the time, reassembles fragmented extended advertisements, and scans the Coded PHY (long range) when the adapter supports it (needs WLAN Pi reports)
 - [ ] Wireshark export: write GHOST's raw HCI stream as a btsnoop file, filtered to one device
 - [ ] nRF Sniffer support as a third engine: follow BLE connections, not just advertisements
 - [ ] Classic in GHOST: record inquiry results when BlueZ runs a discovery, without transmitting ourselves
-- [ ] Guided capture: record one device while you toggle it, label ON/OFF, export only that device for an issue
+- [ ] Recorder: compare two recordings of the same model, and replay a recording through a drafted decoder
 - [ ] Support the BTHome open sensor standard in one decoder
 - [x] A "bip bip" proximity finder (audible beep as you get closer to a locked target)
 - [x] Auto-scaling radar with zoom controls
