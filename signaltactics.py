@@ -34,6 +34,7 @@ from st_config import (
 )
 from st_vendor import load_oui, download_oui, get_vendor
 from st_utils import KalmanFilter, calc_dist, parse_uuids, parse_cod
+import st_classic
 import decoders.registry as decoder_registry
 import decoders.passive as decoders_passive
 
@@ -53,6 +54,9 @@ MAX_EVENTS = 150
 # one of STATE_PREFIXES counts, plus the explicit STATE_PHRASES.
 STATE_PREFIXES = ("POWER:", "STATUS:", "MGMT:")
 STATE_PHRASES = ("FINDMY OFFLINE BEACON", "WORN", "REMOVED")
+
+GATT_TAG = "GATT: "   # prefix for tags learned by Deep Interrogate (kept across packets)
+
 
 def state_tag_of(tags):
     """Pick the single state tag from a device's decoded tags, deterministically."""
@@ -194,7 +198,9 @@ def master_telemetry_callback(device, adv):
     dev["legacy"] = legacy_pairing if legacy_pairing else dev.get("legacy", False)
     dev["uuid_names"] = uuid_names if uuid_names else dev.get("uuid_names", "")
     if intel_tags:
-        saved_gatt_intel = [tag for tag in dev.get("intel", []) if tag.startswith("")]
+        # Keep only what Deep Interrogate added (GATT reads); every other tag is
+        # replaced by this packet's, so an old state never lingers next to the new one.
+        saved_gatt_intel = [tag for tag in dev.get("intel", []) if tag.startswith(GATT_TAG)]
         dev["intel"] = list(set(intel_tags + saved_gatt_intel))
     
     dev["velocity"] = round(smooth_rssi - old_rssi, 2)
@@ -397,6 +403,95 @@ async def ghost_adapter_scanner(adapter_name):
 # --- BURST LOGIC ---
 is_bursting = False
 
+# ==========================================
+# --- BLUETOOTH CLASSIC (macOS / Windows) ---
+# ==========================================
+# On Linux, BlueZ interleaves a Classic inquiry with BLE scanning in LIVE mode
+# and those devices arrive through master_telemetry_callback. Bleak is BLE-only
+# on macOS and Windows, so there st_classic runs the inquiry during ACTIVE BURST.
+
+NO_RSSI_TAG = "NO RSSI (Windows inquiry)"
+
+
+def ingest_classic(rec):
+    """Add or update a device found by a Classic inquiry."""
+    addr = st_classic.normalise_address(rec.get("address", ""))
+    if len(addr) != 17:
+        return
+    now = time.time()
+    cod = int(rec.get("cod") or 0)
+    label, icon, _services = st_classic.classic_type(cod)
+    dtype = f"Classic {label}" if label else "Bluetooth Classic"
+    name = str(rec.get("name") or "").strip()
+    rssi = rec.get("rssi")
+
+    dev = SHARED_DEVICES.get(addr)
+    if not dev or "mac" not in dev:
+        dev = {
+            "mac": addr, "name": name or f"[{dtype}]", "vendor": get_vendor(addr, "public"),
+            "first_seen": now, "dtype": dtype, "named": False, "kf": KalmanFilter(),
+            "history": [], "last_seen": now, "velocity": 0, "mfg": "", "tx": "N/A",
+            "services": 0, "svc_data": "", "addr_type": "public (Classic)", "resolved": False,
+            "icon": icon, "appearance": "", "paired": False, "connected": False,
+            "trusted": False, "modalias": "", "alias": "", "ble_class": "", "legacy": False,
+            "blocked": False, "svc_resolved": False, "uuid_names": "", "intel": [],
+            "rssi": -100.0, "distance": calc_dist(-100, "N/A"),
+        }
+        SHARED_DEVICES[addr] = dev
+
+    if name:
+        dev["name"] = name
+        dev["named"] = True
+    dev["dtype"] = dev.get("dtype") or dtype          # a dual-mode device keeps its BLE type
+    dev["icon"] = dev.get("icon") or icon
+    if cod:
+        dev["ble_class"] = dev.get("ble_class") or parse_cod(cod)
+    dev["connected"] = bool(dev.get("connected") or rec.get("connected"))
+    old = [t for t in dev.get("intel", [])
+           if t != "BT CLASSIC" and not t.startswith("CLASSIC SERVICES:") and t != NO_RSSI_TAG]
+    dev["intel"] = old + st_classic.classic_tags(cod) + ([] if rssi is not None else [NO_RSSI_TAG])
+
+    if rssi is not None:
+        if "kf" not in dev:
+            dev["kf"] = KalmanFilter()
+        smooth = dev["kf"].update(rssi)
+        dev["velocity"] = round(smooth - dev.get("rssi", smooth), 2)
+        dev["rssi"] = round(smooth, 1)
+        dev["distance"] = calc_dist(smooth, "N/A")
+        dev.setdefault("history", []).append({"t": int(now * 1000), "r": round(smooth, 1)})
+        if len(dev["history"]) > MAX_HISTORY:
+            dev["history"].pop(0)
+    dev["last_seen"] = now
+    if len(SESSION_SEEN) < MAX_SESSION_SET:
+        SESSION_SEEN.add(addr)
+    if dev.get("named") and len(SESSION_NAMED) < MAX_SESSION_SET:
+        SESSION_NAMED.add(dev["name"])
+
+
+async def run_classic_burst(seconds=10):
+    """One Classic inquiry on macOS / Windows; results land in the device table."""
+    if IS_LINUX:
+        return                                   # BlueZ does it in LIVE mode
+    ok, how = st_classic.available()
+    if not ok:
+        print(f"[i] {how}")
+        log_event("", "", "classic", how)
+        return
+    try:
+        recs = await st_classic.inquiry(seconds) or []
+    except Exception as e:
+        msg = f"Classic inquiry failed: {e}"
+        print(f"[!] {msg}")
+        log_event("", "", "classic", msg)
+        return
+    for rec in recs:
+        try:
+            ingest_classic(rec)
+        except Exception as e:
+            print(f"[!] Skipped a Classic result: {e!r}")
+    log_event("", "", "classic", f"Classic inquiry ({how}): {len(recs)} device(s) answered")
+
+
 async def run_active_burst():
     global is_bursting, SYSTEM_STATUS
     is_bursting = True
@@ -408,8 +503,11 @@ async def run_active_burst():
     # 2. Force the Engine into LIVE (Active) Mode
     APP_CONFIG["engine_mode"] = "LIVE"
     APP_CONFIG["active_scan"] = True
-    SYSTEM_STATUS = "ACTIVE BURST: 15s DEEP SCAN..."
+    SYSTEM_STATUS = "ACTIVE BURST: 15s BLE + CLASSIC INQUIRY (TRANSMITTING)"
     await start_scanners()
+    # macOS / Windows: run the Classic inquiry alongside the BLE scan. It may
+    # finish a little after the burst (name lookups); that is fine.
+    asyncio.create_task(run_classic_burst(10))
     
     # 3. Keep the scanner hot for 15 seconds
     await asyncio.sleep(15)
@@ -457,7 +555,7 @@ async def _interrogate_logic(mac):
                             gatt_log.append(f"└{decoded}")
                             
                             if res["promote_to_intel"]:
-                                badge = f"{decoded}"
+                                badge = f"{GATT_TAG}{decoded}"
                                 if badge not in SHARED_DEVICES[mac]["intel"]:
                                     SHARED_DEVICES[mac]["intel"].append(badge)
                         except: pass

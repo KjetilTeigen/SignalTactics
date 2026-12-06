@@ -16,6 +16,7 @@ import time
 from st_config import MFG_DICT, COMMON_UUIDS, APPEARANCE_DICT
 from st_vendor import get_vendor
 from st_utils import parse_cod, parse_uuids
+from st_classic import classic_type
 from . import registry as decoder_registry
 from .registry import passive_decoder, mfg_payload
 
@@ -116,7 +117,8 @@ def decode(device, adv, addr, shared_devices):
                 elif comp_id in ["001D", "000F"]: # Qualcomm AND Broadcom
                     if hex_val == "00014C":
                         #TRUE ANTI-FLAP LOGIC
-                        current_intel = shared_devices.get(addr, {}).get("intel", [])
+                        _known = shared_devices.get(addr, {})
+                        current_intel = list(_known.get("intel", [])) + [_known.get("_state_tag", "")]
                         is_active = any("ACTIVE" in t or "ART MODE" in t for t in current_intel)
                         
                         # If the TV recently told us it is ON or in Art Mode, DROP this packet entirely.
@@ -508,6 +510,15 @@ def decode(device, adv, addr, shared_devices):
     # 9. CLASS OF DEVICE (CoD) DECODER ---
     device_class = dbus_props.get("Class")
     if device_class:
+        # A Class of Device only exists on the Classic (BR/EDR) side: label it the
+        # same way the macOS / Windows inquiry does (st_classic.classic_type).
+        intel_tags.append("BT CLASSIC")
+        _cl_label, _cl_icon, _ = classic_type(device_class)
+        if not detected_type and _cl_label:
+            detected_type = f"Classic {_cl_label}"
+        if not icon and _cl_icon:
+            icon = _cl_icon
+
         # Convert decimal class to Hex (e.g., 5898764 -> 0x5A020C)
         hex_class = f"0x{device_class:06X}"
         

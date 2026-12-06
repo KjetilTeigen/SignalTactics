@@ -24,6 +24,7 @@
         button:hover { background: #30363d; }
         button.hunt { background: var(--accent); border: none; margin-bottom: 8px; }
         button.hunt:hover { background: #c4444c; }
+        .burst-note { font-size: 0.68rem; color: var(--sub); line-height: 1.35; margin-top: 4px; }
         button.danger-outline { background: transparent; border: 1px solid rgba(214,84,92,0.6); color: #e06c72; }
         button.danger-outline:hover { background: rgba(214,84,92,0.12); }
         td.type-cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -153,7 +154,8 @@
             <input type="range" id="cfg-thresh" min="0.1" max="25" step="0.1" style="width: 100%; margin-bottom: 15px;">
             
             <button id="btn-apply-cfg" style="background: #1f6feb; border-color: #1f6feb; margin-bottom: 0;">APPLY</button>
-            <button id="btn-active-burst" style="background: #f0883e; border: none; margin-top: 10px; color: #0b0e14; font-weight: bold;">15s ACTIVE BURST</button>
+            <button id="btn-active-burst" style="background: #f0883e; border: none; margin-top: 10px; color: #0b0e14; font-weight: bold;" title="ACTIVE BURST transmits for 15 seconds at full power: BLE scan requests on the three advertising channels, and a Bluetooth Classic inquiry that hops across the whole 2.4 GHz band without adaptive frequency hopping. It is clearly visible on a spectrum analyzer and can trigger energy detect on nearby Wi-Fi radios. GHOST mode never transmits.">15s ACTIVE BURST</button>
+            <div class="burst-note">Transmits for 15 s (BLE + Classic inquiry). Visible on a spectrum analyzer and can disturb nearby Wi-Fi. GHOST never transmits.</div>
             <button id="btn-restart-bt" class="danger-outline" style="margin-top: 10px;">RESTART BLUEZ</button>
         </div>
 
@@ -171,7 +173,7 @@
             <code>dist&lt;2</code> <code>seen&lt;30</code> <code>is:new</code> <code>is:near</code>
             <code>-is:anon</code> <code>mfg:004c</code> <code>is:on</code> <code>type:tv is:standby</code><br>
             Fields: name, mac, vendor, type, intel, mfg, uuid, rssi, dist, seen, tx.<br>
-            Flags (<b>is:</b>): named, anon, new, near, live, stale, target, connected, paired.<br>State (<b>is:</b>): on, standby, off, alert, stateful (any decoded state).<br>
+            Flags (<b>is:</b>): named, anon, new, near, live, stale, target, connected, paired, classic.<br>State (<b>is:</b>): on, standby, off, alert, stateful (any decoded state).<br>
             Prefix <b>-</b> to exclude, use <b>|</b> for "or", quotes for phrases.
         </div>
         <div class="chip-row">
@@ -504,6 +506,7 @@
                 case 'on': case 'standby': case 'off': case 'alert':
                     return deviceTags(dv).states.some(t => stateKind(t) === flag);
                 case 'stateful': case 'state': return deviceTags(dv).states.length > 0;
+                case 'classic': return (dv.intel || []).includes('BT CLASSIC');
                 default: return matchType(dv, flag);
             }
         }

@@ -1,2 +1,4 @@
 bleak>=0.21.1
 aiohttp>=3.9.0
+# macOS only: Bluetooth Classic inquiry during ACTIVE BURST
+pyobjc-framework-IOBluetooth; sys_platform == "darwin"

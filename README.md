@@ -88,6 +88,7 @@ Every new state machine makes the state table longer, and that is where you come
 | `st_config.py` | Constants, config, manufacturer IDs and UUID tables. |
 | `st_vendor.py` | Vendor identification (IEEE OUI database + overrides). |
 | `st_utils.py` | Small pure helpers: RSSI smoothing, distance, UUID/class parsing. |
+| `st_classic.py` | Bluetooth Classic inquiry for macOS (IOBluetooth) and Windows (Win32 Bluetooth API), plus the Class of Device decoder shared by all platforms. |
 | `ble_interrogator.py` | Standalone cross-platform GATT deep enumerator + live stream wiretapper. Exports a JSON profile per target. |
 | `raw_ble.py` | 12-second one-shot snapshot dumper (Classic + BLE on Linux, BLE on macOS and Windows). The quickest way to grab a raw capture. |
 | `hex_diff_analyzer.py` | Real-time byte-by-byte diff of a device's advertisements. Toggle a device ON/OFF and watch which bytes change. |
@@ -104,14 +105,34 @@ Bluetooth has two radios in one: **BLE** (Low Energy: trackers, watches, TVs, se
 | Mode | Platform | BLE | Classic (BR/EDR) | Transmits? |
 | :--- | :--- | :---: | :---: | :--- |
 | **LIVE** | Linux / WLAN Pi (BlueZ) | ✅ | ✅ | Yes: scan requests, and inquiries for Classic (BlueZ interleaves both) |
-| **LIVE** | macOS, Windows | ✅ | - | Yes: scan requests. Bleak only exposes BLE on these platforms |
+| **LIVE** | macOS, Windows | ✅ | During ACTIVE BURST | Yes: scan requests, plus a Classic inquiry during ACTIVE BURST (IOBluetooth on macOS, the Windows Bluetooth API on Windows) |
 | **GHOST** | Linux / WLAN Pi | ✅ | - | **No.** Receive-only by design, and Classic discovery needs a transmitted inquiry |
 | `raw_ble.py` | any | ✅ | Linux only | Same as LIVE |
 
 Notes:
 
 - Classic devices only answer an inquiry while they are **discoverable**, which for most phones and headsets means in pairing mode. When BlueZ reports a Class of Device for a Classic device, it is decoded (phone, audio, computer, ...).
-- Want to see both? Run **LIVE** on Linux. Want to be silent? Run **GHOST**, and accept that you will see BLE only.
+- Bleak (the scanning library) is BLE-only on macOS and Windows, so SignalTactics runs the Classic inquiry itself there (`st_classic.py`), only while ACTIVE BURST is running. Windows reports no signal strength for Classic devices, so they show without a distance and are tagged `NO RSSI`. This is new: please report how it works on your machine.
+- Classic devices are tagged `BT CLASSIC`, typed from their Class of Device (Smartphone, Headset, Car Audio, Laptop, Wristwatch, ...) on every platform, and found with `is:classic`.
+- Want to see both? Run **LIVE** on Linux, or press ACTIVE BURST on any platform. Want to be silent? Run **GHOST**, and accept that you will see BLE only.
+
+## 📻 What ACTIVE BURST transmits (and why GHOST wins)
+
+**ACTIVE BURST** makes the scanner transmit for 15 seconds to catch what passive listening cannot: device names that only come back in a scan response, and Bluetooth Classic devices, which only answer an inquiry.
+
+- **BLE scan requests** on the three advertising channels (2402, 2426 and 2480 MHz).
+- **A Classic inquiry**: short ID packets hopping across 32 of the 79 Classic channels, spread over the whole 2.4 GHz band. On Linux BlueZ runs it, on macOS and Windows SignalTactics does.
+
+Scanning is not a well-behaved Bluetooth connection. A connected Bluetooth link uses **adaptive frequency hopping** (AFH) to stay out of the way of Wi-Fi. Inquiry and scanning do not: the radio jumps between channels across the band at **full power**, right on top of your Wi-Fi channels. On a spectrum analyzer it is unmistakable, and close to a 2.4 GHz access point or client it can trigger **energy detect** on the Wi-Fi radio, which then holds off transmitting and gets slower.
+
+<!-- Spectrum analyzer picture of an ACTIVE BURST goes here.
+     Save it as docs/img/burst-spectrum.png, then remove these comment markers:
+<img src="docs/img/burst-spectrum.png" alt="Spectrum analyzer view of a Bluetooth scan and inquiry hopping across the 2.4 GHz band" width="100%">
+-->
+
+📺 Watch it happen: [Bluetooth makes your Wi-Fi slow - Why?](https://www.youtube.com/watch?v=Rsj8Z9T7pAM), a spectrum analyzer and iperf3 showing what Bluetooth scanning does to Wi-Fi throughput.
+
+That is why **GHOST mode is the right choice for an always-on sensor**, especially in a hospital, an office or anywhere Wi-Fi matters: it is a pure receiver on raw HCI and transmits nothing at all. Use ACTIVE BURST deliberately, for a short look, and keep it away from 2.4 GHz radios you care about. The button carries the same warning in the UI.
 
 ## 💾 Where your files land
 
@@ -190,7 +211,7 @@ The search box understands a small query language. Press `/` to jump to it and `
 | `vendor:sony`, `name:"iphone"`, `mfg:004c` | by field (name, mac, vendor, mfg, uuid) |
 | `intel:"power on"`, `intel:wrist` | by decoded state |
 | `rssi>-70`, `dist<2`, `seen<30` | by signal, distance, or seconds since last heard |
-| `is:new`, `is:near`, `is:named`, `-is:anon` | by flag; a leading `-` excludes |
+| `is:new`, `is:near`, `is:named`, `is:classic`, `-is:anon` | by flag; a leading `-` excludes |
 | `is:on`, `is:standby`, `is:off`, `is:stateful` | by decoded state (`is:stateful` = any device with a state) |
 
 **Hide anonymous** drops rotating and unidentifiable addresses, **Hide stale** drops anything not heard for 60 seconds, and **Details** shows the raw telemetry (manufacturer data, UUIDs, service data) on every row. Group by type, by vendor, or not at all. Click **Hide radar** for a full-width list with extra columns (type, decoded state, last heard, first seen) and live session statistics: devices heard right now, new in the last five minutes, and every address and named device seen this session. Your view settings are remembered in the browser.
@@ -254,6 +275,8 @@ This project is for curiosity, home automation, device inventory and learning ho
 - [x] Runs on a WLAN Pi (tested with an Intel BE200)
 - [x] Everything saved automatically under `data/`, decoded state and event log included
 - [x] All decoders in one library file, community decoders credited inline
+- [x] Bluetooth Classic inquiry on macOS and Windows during ACTIVE BURST, Class of Device decoded on every platform (needs real-world reports)
+- [x] ACTIVE BURST warns that it transmits, with the spectrum explanation
 - [ ] Grow the decoder library with community captures (see `docs/DECODER_SOURCES.md`)
 - [ ] Decoder test vectors (payload in, expected type and state out) checked automatically on every pull request
 - [ ] Wireshark export: write GHOST's raw HCI stream as a btsnoop file
