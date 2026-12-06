@@ -120,7 +120,9 @@ python3 -c "import decoders.registry as r; print(len(r.registered()), r.register
 
 **Figuring out the bytes:** use `hex_diff_analyzer.py` while toggling the device
 to find which bytes are state vs rolling counters (that is how the LG TV on/off
-signature was found). See [`DEVICE_SIGNATURES.md`](DEVICE_SIGNATURES.md).
+signature was found). The step-by-step method is in
+[`READING_HEX_CHANGES.md`](READING_HEX_CHANGES.md); decoded devices are in
+[`DEVICE_SIGNATURES.md`](DEVICE_SIGNATURES.md).
 
 ## 3. Extend the built-in detection
 

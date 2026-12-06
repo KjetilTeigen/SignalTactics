@@ -33,7 +33,10 @@ def format_hex_diff(prev_hex, curr_hex):
 async def monitor_target(target_mac):
     target_mac = target_mac.upper()
     print(f"Starting Differential Hex Analyzer for Target: {target_mac}")
-    print("Listening in Dual-Mode (Classic BR/EDR + BLE). Press Ctrl+C to stop.\n")
+    if platform.system() == "Linux":
+        print("Listening to BLE and Bluetooth Classic (BlueZ). Press Ctrl+C to stop.\n")
+    else:
+        print("Listening to BLE (Classic is not available to scanners here). Press Ctrl+C to stop.\n")
     
     last_mfg = {}
     last_svc_data = {}

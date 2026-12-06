@@ -31,7 +31,7 @@ Half the fun is figuring out which bytes mean "on" versus "off". The `hex_diff_a
 python hex_diff_analyzer.py <TARGET_ID>
 ```
 
-Now toggle the device: turn the TV on and off, wake the controller, start playing. Watch which bytes change (those are state flags) and which just tick upwards (those are rolling counters). Post your findings in an issue. This is often the key that unlocks a new decoder.
+Now toggle the device: turn the TV on and off, wake the controller, start playing. Watch which bytes change (those are state flags) and which just tick upwards (those are rolling counters). Post your findings in an issue. This is often the key that unlocks a new decoder. The full method, with a worked LG TV example (including how to tell a state byte from a counter), is in [`docs/READING_HEX_CHANGES.md`](docs/READING_HEX_CHANGES.md).
 
 States are what make SignalTactics different, so they are the most valuable thing you can find. When you turn one into a decoder, report it as a `POWER:`, `STATUS:` or `MGMT:` tag so it lands in the STATE column and the events feed (see [Reporting a state](docs/ADDING_DECODERS.md#reporting-a-state-the-important-part)).
 

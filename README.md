@@ -238,6 +238,7 @@ You can help even if you don't write code:
 - **Found a device we can't identify?** Run `python raw_ble.py <its-id>` (or `ble_interrogator.py`), then [open a "New device capture" issue](../../issues/new/choose) and paste the output. Someone will help decode it.
 - **Decoded something yourself?** Add it to the community decoders in `decoders/passive.py` (or a GATT characteristic to `decoders/BT_GATT.py`) and open a pull request.
 - **Tested a platform?** Tell us how it went.
+- **Never decoded anything before?** [`docs/READING_HEX_CHANGES.md`](docs/READING_HEX_CHANGES.md) walks you through it step by step, with a real LG TV switched on and off.
 
 Adding a decoder is drop-in: write a small function in the **community decoders** section at the bottom of `decoders/passive.py`, tag it with `@passive_decoder`, put `Contributed by: @your-github-handle` in its docstring, done. One file means one place to look for every device, and your name stays next to your work. Full details, a copy-paste AI prompt, and a list of public decoder sources to learn from are in [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/ADDING_DECODERS.md`](docs/ADDING_DECODERS.md) and [`docs/DECODER_SOURCES.md`](docs/DECODER_SOURCES.md).
 
