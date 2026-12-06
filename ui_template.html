@@ -177,7 +177,7 @@
             <code>dist&lt;2</code> <code>seen&lt;30</code> <code>is:new</code> <code>is:near</code>
             <code>-is:anon</code> <code>mfg:004c</code> <code>is:on</code> <code>type:tv is:standby</code><br>
             Fields: name, mac, vendor, type, intel, mfg, uuid, rssi, dist, seen, tx.<br>
-            Flags (<b>is:</b>): named, anon, new, near, live, stale, target, connected, paired, classic.<br>State (<b>is:</b>): on, standby, off, alert, stateful (any decoded state).<br>
+            Flags (<b>is:</b>): named, anon, new, near, live, stale, target, connected, paired, classic, longrange.<br>State (<b>is:</b>): on, standby, off, alert, stateful (any decoded state).<br>
             Prefix <b>-</b> to exclude, use <b>|</b> for "or", quotes for phrases.
         </div>
         <div class="chip-row">
@@ -511,6 +511,7 @@
                     return deviceTags(dv).states.some(t => stateKind(t) === flag);
                 case 'stateful': case 'state': return deviceTags(dv).states.length > 0;
                 case 'classic': return (dv.intel || []).includes('BT CLASSIC');
+                case 'longrange': case 'coded': return (dv.intel || []).some(t => String(t).startsWith('PHY: CODED'));
                 default: return matchType(dv, flag);
             }
         }

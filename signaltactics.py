@@ -60,7 +60,8 @@ STATE_PHRASES = ("FINDMY OFFLINE BEACON", "WORN", "REMOVED")
 GATT_TAG = "GATT: "   # prefix for tags learned by Deep Interrogate (kept across packets)
 # Tags that come from somewhere other than the advertisement (Deep Interrogate,
 # a linked Classic inquiry): a new BLE packet must not wipe them.
-KEEP_TAG_PREFIXES = (GATT_TAG, "BT CLASSIC", "CLASSIC SERVICES:", "CLASSIC ADDR:")
+LONG_RANGE_TAG = "PHY: CODED (LONG RANGE)"   # GHOST heard it on the Coded PHY
+KEEP_TAG_PREFIXES = (GATT_TAG, "BT CLASSIC", "CLASSIC SERVICES:", "CLASSIC ADDR:", "PHY: CODED")
 
 
 # Devices worth a look: an event is logged when one appears, and again if it
@@ -357,15 +358,115 @@ def parse_raw_ad(payload):
         idx += length + 1
     return name, mfg_data, svc_data, uuids, tx_power
 
+# --- GHOST scan setup ---
+# Scan interval in units of 0.625 ms (0x60 = 60 ms). On the 1M PHY alone the
+# window equals the interval: the radio listens 100% of the time (it used to
+# listen 50%). With the Coded PHY (BLE "long range") added, each PHY gets half
+# of every interval, so together the radio still listens all the time and
+# also hears long-range devices most scanners never see.
+GHOST_SCAN_INTERVAL = 0x0060
+GHOST_MODES = {}   # adapter -> description of the scan mode in use
+
+
+def ghost_scan_params(coded):
+    """Payload of HCI LE Set Extended Scan Parameters (passive, no filtering)."""
+    own_addr, filter_policy, passive = 0x00, 0x00, 0x00
+    if coded:
+        half = GHOST_SCAN_INTERVAL // 2
+        per_phy = struct.pack("<BHH", passive, GHOST_SCAN_INTERVAL, half)
+        return struct.pack("<BBB", own_addr, filter_policy, 0x05) + per_phy + per_phy   # 1M + Coded
+    return (struct.pack("<BBB", own_addr, filter_policy, 0x01)
+            + struct.pack("<BHH", passive, GHOST_SCAN_INTERVAL, GHOST_SCAN_INTERVAL))     # 1M, 100%
+
+
+_ADDR_TYPES = {0x00: "public", 0x01: "random", 0x02: "public", 0x03: "random"}  # 2/3: identity addresses
+
+
+def parse_ext_adv_reports(data, fragments):
+    """HCI LE Extended Advertising Report event -> list of complete reports.
+
+    Handles several reports per event, and advertising data split over several
+    reports ("more data to come"), reassembled per (address, SID) in fragments.
+    """
+    out = []
+    if len(data) < 5:
+        return out
+    count, i = data[4], 5
+    for _ in range(count):
+        if i + 24 > len(data):
+            break
+        event_type = struct.unpack_from("<H", data, i)[0]
+        addr_type = data[i + 2]
+        mac = ":".join(f"{b:02X}" for b in reversed(data[i + 3:i + 9]))
+        primary_phy, secondary_phy, sid = data[i + 9], data[i + 10], data[i + 11]
+        tx = struct.unpack_from("b", data, i + 12)[0]
+        rssi = struct.unpack_from("b", data, i + 13)[0]
+        dlen = data[i + 23]
+        chunk = bytes(data[i + 24:i + 24 + dlen])
+        i += 24 + dlen
+        status = (event_type >> 5) & 0x03          # 0 complete, 1 more to come, 2 truncated
+        key = (mac, sid)
+        if status == 1:
+            fragments[key] = fragments.get(key, b"") + chunk
+            if len(fragments) > 512:
+                fragments.clear()
+            continue
+        out.append({
+            "mac": mac, "addr_type": _ADDR_TYPES.get(addr_type, "random"),
+            "payload": fragments.pop(key, b"") + chunk, "rssi": rssi,
+            "tx": None if tx == 127 else tx, "primary_phy": primary_phy,
+            "secondary_phy": secondary_phy, "truncated": status == 2,
+        })
+    return out
+
+
+def _ghost_deliver(mac, addr_type, payload, rssi, header_tx=None, primary_phy=1):
+    name, mfg, svc, uuids, tx = parse_raw_ad(payload)
+    if tx is None:
+        tx = header_tx                              # extended adverts carry TX power in the header
+    master_telemetry_callback(MockBLEDevice(mac, name, addr_type),
+                              MockAdvData(name, mfg, svc, uuids, tx, rssi))
+    if primary_phy == 0x03:                         # heard on the Coded PHY: a long-range advertiser
+        d = SHARED_DEVICES.get(mac)
+        if d is not None and LONG_RANGE_TAG not in d.get("intel", []):
+            d.setdefault("intel", []).append(LONG_RANGE_TAG)
+
+
+async def _hci_command(sock, loop, ogf, ocf, payload, timeout=1.0):
+    """Send an HCI command; return its status byte, or None if no reply was seen."""
+    opcode = (ogf << 10) | ocf
+    try:
+        sock.send(struct.pack("<BHB", HCI_COMMAND_PKT, opcode, len(payload)) + payload)
+    except OSError as e:
+        print(f"[!] GHOST: could not send HCI command 0x{opcode:04X}: {e}")
+        return None
+    deadline = loop.time() + timeout
+    while True:
+        left = deadline - loop.time()
+        if left <= 0:
+            return None
+        try:
+            data = await asyncio.wait_for(loop.sock_recv(sock, 1024), left)
+        except (asyncio.TimeoutError, BlockingIOError):
+            return None
+        if len(data) >= 7 and data[0] == HCI_EVENT_PKT:
+            if data[1] == 0x0E and struct.unpack_from("<H", data, 4)[0] == opcode:   # Command Complete
+                return data[6]
+            if data[1] == 0x0F and struct.unpack_from("<H", data, 5)[0] == opcode:   # Command Status
+                return data[3]
+
+
 async def ghost_adapter_scanner(adapter_name):
+    global SYSTEM_STATUS
     loop = asyncio.get_running_loop()
     dev_id = int(adapter_name.replace("hci", ""))
-    
+    sock = None
+
     try:
         sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)
         sock.bind((dev_id,))
         sock.setblocking(False)
-        
+
         try:
             hci_filter = struct.pack("<I I I H", 0x10, 0xFFFFFFFF, 0xFFFFFFFF, 0x0000)
             sock.setsockopt(SOL_HCI, HCI_FILTER, hci_filter)
@@ -374,60 +475,67 @@ async def ghost_adapter_scanner(adapter_name):
                 hci_filter_padded = struct.pack("<I I I H H", 0x10, 0xFFFFFFFF, 0xFFFFFFFF, 0x0000, 0x0000)
                 sock.setsockopt(SOL_HCI, HCI_FILTER, hci_filter_padded)
             else: raise
-            
-        def send_hci_cmd(ogf, ocf, payload):
-            opcode = (ogf << 10) | ocf
-            header = struct.pack("<B H B", HCI_COMMAND_PKT, opcode, len(payload))
-            try: sock.send(header + payload)
-            except: pass
 
-        ext_passive_params = struct.pack("<B B B B H H", 0x00, 0x00, 0x01, 0x00, 0x0060, 0x0030)
-        send_hci_cmd(OGF_LE_CTL, OCF_LE_SET_EXT_SCAN_PARAM, ext_passive_params)
-        ext_enable_scan = struct.pack("<B B H H", 0x01, 0x00, 0x0000, 0x0000)
-        send_hci_cmd(OGF_LE_CTL, OCF_LE_SET_EXT_SCAN_ENABLE, ext_enable_scan)
-        
+        # 1M + Coded first (unless SIGNALTACTICS_GHOST_CODED=0), then 1M alone.
+        want_coded = os.environ.get("SIGNALTACTICS_GHOST_CODED", "1") != "0"
+        mode = None
+        for coded in ([True] if want_coded else []) + [False]:
+            status = await _hci_command(sock, loop, OGF_LE_CTL, OCF_LE_SET_EXT_SCAN_PARAM, ghost_scan_params(coded))
+            if status in (0x00, None):
+                mode = "1M + Coded PHY (long range)" if coded else "1M PHY, listening 100%"
+                break
+            print(f"[i] GHOST {adapter_name}: adapter refused "
+                  f"{'Coded PHY' if coded else '1M'} scanning (HCI status 0x{status:02X})"
+                  + ("; falling back to 1M only" if coded else ""))
+        if mode is None:
+            mode = "1M PHY (adapter refused the scan parameters)"
+        status = await _hci_command(sock, loop, OGF_LE_CTL, OCF_LE_SET_EXT_SCAN_ENABLE,
+                                    struct.pack("<B B H H", 0x01, 0x00, 0x0000, 0x0000))
+        if status not in (0x00, None):
+            print(f"[!] GHOST {adapter_name}: scan enable refused (HCI status 0x{status:02X}). "
+                  f"Is another scan running? Try RESTART BLUEZ.")
+        GHOST_MODES[adapter_name] = mode
+        print(f"[i] GHOST {adapter_name}: {mode}")
+        if APP_CONFIG.get("engine_mode") == "GHOST":
+            SYSTEM_STATUS = f"[GHOST] Active on: {', '.join(APP_CONFIG['adapters'])} ({mode})"
+
+        fragments = {}
         while True:
             try:
-                data = await loop.sock_recv(sock, 255)
-                if not data or len(data) < 3 or data[0] != HCI_EVENT_PKT: continue
-                
-                if data[1] == 0x3E: 
-                    subevent = data[3]
-                    if subevent == 0x02: 
-                        addr_type_flag = data[6]
-                        mac = ":".join(f"{b:02X}" for b in reversed(data[7:13]))
-                        payload = data[14 : 14 + data[13]]
-                        rssi = struct.unpack("b", bytes([data[-1]]))[0]
-                        
-                        name, mfg, svc, uuids, tx = parse_raw_ad(payload)
-                        adv = MockAdvData(name, mfg, svc, uuids, tx, rssi)
-                        dev = MockBLEDevice(mac, name, "random" if addr_type_flag else "public")
-                        master_telemetry_callback(dev, adv)
-
-                    elif subevent == 0x0D: 
-                        addr_type_flag = data[7]
-                        mac = ":".join(f"{b:02X}" for b in reversed(data[8:14]))
-                        rssi = struct.unpack("b", bytes([data[18]]))[0]
-                        data_len = data[28]
-                        payload = data[29 : 29 + data_len] if data_len > 0 else b""
-                        
-                        name, mfg, svc, uuids, tx = parse_raw_ad(payload)
-                        adv = MockAdvData(name, mfg, svc, uuids, tx, rssi)
-                        dev = MockBLEDevice(mac, name, "random" if addr_type_flag else "public")
-                        master_telemetry_callback(dev, adv)
+                # An HCI event can be up to 258 bytes: never read less than that.
+                data = await loop.sock_recv(sock, 1024)
+                if not data or len(data) < 4 or data[0] != HCI_EVENT_PKT or data[1] != 0x3E:
+                    continue
+                subevent = data[3]
+                if subevent == 0x0D:                    # LE Extended Advertising Report
+                    for rep in parse_ext_adv_reports(data, fragments):
+                        _ghost_deliver(rep["mac"], rep["addr_type"], rep["payload"], rep["rssi"],
+                                       rep["tx"], rep["primary_phy"])
+                elif subevent == 0x02 and len(data) >= 15:   # legacy LE Advertising Report
+                    addr_type_flag = data[6]
+                    mac = ":".join(f"{b:02X}" for b in reversed(data[7:13]))
+                    payload = data[14:14 + data[13]]
+                    rssi = struct.unpack("b", bytes([data[-1]]))[0]
+                    _ghost_deliver(mac, _ADDR_TYPES.get(addr_type_flag, "random"), payload, rssi)
             except asyncio.CancelledError:
                 break
             except BlockingIOError:
                 await asyncio.sleep(0.01)
-                
+
     except Exception as e:
         print(f"GHOST MODE FAILED: {e}")
     finally:
-        try:
-            ext_disable_scan = struct.pack("<B B H H", 0x00, 0x00, 0x0000, 0x0000)
-            send_hci_cmd(OGF_LE_CTL, OCF_LE_SET_EXT_SCAN_ENABLE, ext_disable_scan)
-            sock.close()
-        except: pass
+        if sock is not None:
+            try:
+                opcode = (OGF_LE_CTL << 10) | OCF_LE_SET_EXT_SCAN_ENABLE
+                disable = struct.pack("<B B H H", 0x00, 0x00, 0x0000, 0x0000)
+                sock.send(struct.pack("<BHB", HCI_COMMAND_PKT, opcode, len(disable)) + disable)
+            except Exception:
+                pass
+            try:
+                sock.close()
+            except Exception:
+                pass
 
 # ==========================================
 # --- BURST LOGIC - GET DEVICE NAMES ---

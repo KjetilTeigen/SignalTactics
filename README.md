@@ -35,7 +35,7 @@ The scanner is still a bit crude and under active development, but it already wo
 - **Live web radar.** A browser dashboard (`http://localhost:8080`) that plots devices by signal strength, with Kalman-smoothed, auto-scaling distance rings and zoom controls. (Distance from RSSI is approximate: it depends on each device's transmit power, so a low-power beacon like a TV in deep standby reads as farther than it really is.)
 - **Two scan engines:**
   - **LIVE** - standard active/passive scanning (works on Windows, macOS and Linux via [Bleak](https://github.com/hbldh/bleak)).
-  - **GHOST** - raw, bare-metal passive HCI sniffing on Linux (nothing is transmitted; you are a pure receiver). Great for a WLAN Pi.
+  - **GHOST** - raw, bare-metal passive HCI sniffing on Linux (nothing is transmitted; you are a pure receiver). Great for a WLAN Pi. It listens 100% of the time, reassembles long extended advertisements, and also scans the **Coded PHY** (BLE "long range") when the adapter supports it, so it hears long-range devices most scanners never see. Those are tagged `PHY: CODED (LONG RANGE)`.
 - **A modular decoder library** (`decoders/`) that turns manufacturer payloads and GATT characteristics into human-readable intel: power states, beacon types, battery %, firmware revisions, temperatures, heart rate and more.
 - **Vendor identification** from the IEEE OUI database.
 - **Deep interrogation.** Connect to a target and map its full GATT tree. The web UI reads only standard public characteristics (name, battery, model, serial, firmware, manufacturer) and lists every vendor characteristic without reading it, because reading a protected one makes the operating system start pairing on its own (you would get a pairing prompt, as a Flipper Zero shows). Connecting is still an active, visible act. `ble_interrogator.py` reads everything and wiretaps notifications, for your own devices.
@@ -187,7 +187,7 @@ Then open **http://localhost:8080** in your browser. That's it: devices should s
 
 **macOS:** grant Bluetooth permission to your terminal app first (System Settings → Privacy & Security → Bluetooth).
 
-**Linux GHOST mode:** raw HCI sockets need privileges. Either run with `sudo`, or grant the capability once:
+**Linux GHOST mode:** at start it prints the scan mode the adapter accepted, for example `GHOST hci0: 1M + Coded PHY (long range)`, and shows it in the status bar. Adapters without Coded PHY fall back to `1M PHY, listening 100%` on their own; set `SIGNALTACTICS_GHOST_CODED=0` to force 1M only (it then gets the radio full time instead of sharing it with Coded). Raw HCI sockets need privileges. Either run with `sudo`, or grant the capability once:
 ```bash
 sudo setcap 'cap_net_raw,cap_net_admin+eip' $(readlink -f $(which python3))
 ```
@@ -213,7 +213,7 @@ The search box understands a small query language. Press `/` to jump to it and `
 | `vendor:sony`, `name:"iphone"`, `mfg:004c` | by field (name, mac, vendor, mfg, uuid) |
 | `intel:"power on"`, `intel:wrist` | by decoded state |
 | `rssi>-70`, `dist<2`, `seen<30` | by signal, distance, or seconds since last heard |
-| `is:new`, `is:near`, `is:named`, `is:classic`, `-is:anon` | by flag; a leading `-` excludes |
+| `is:new`, `is:near`, `is:named`, `is:classic`, `is:longrange`, `-is:anon` | by flag; a leading `-` excludes |
 | `is:on`, `is:standby`, `is:off`, `is:stateful` | by decoded state (`is:stateful` = any device with a state) |
 
 The **Events** panel can be hidden with its Hide button; it keeps recording, and the button counts what arrived meanwhile (red if a watchlist alert came in).
@@ -283,7 +283,9 @@ This project is for curiosity, home automation, device inventory and learning ho
 - [x] ACTIVE BURST warns that it transmits, with the spectrum explanation
 - [ ] Grow the decoder library with community captures (see `docs/DECODER_SOURCES.md`)
 - [ ] Decoder test vectors (payload in, expected type and state out) checked automatically on every pull request
-- [ ] Wireshark export: write GHOST's raw HCI stream as a btsnoop file
+- [x] GHOST listens 100% of the time, reassembles fragmented extended advertisements, and scans the Coded PHY (long range) when the adapter supports it (needs WLAN Pi reports)
+- [ ] Wireshark export: write GHOST's raw HCI stream as a btsnoop file, filtered to one device
+- [ ] nRF Sniffer support as a third engine: follow BLE connections, not just advertisements
 - [ ] Classic in GHOST: record inquiry results when BlueZ runs a discovery, without transmitting ourselves
 - [ ] Guided capture: record one device while you toggle it, label ON/OFF, export only that device for an issue
 - [ ] Support the BTHome open sensor standard in one decoder
