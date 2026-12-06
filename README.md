@@ -114,6 +114,7 @@ Notes:
 - Classic devices only answer an inquiry while they are **discoverable**, which for most phones and headsets means in pairing mode. When BlueZ reports a Class of Device for a Classic device, it is decoded (phone, audio, computer, ...).
 - Bleak (the scanning library) is BLE-only on macOS and Windows, so SignalTactics runs the Classic inquiry itself there (`st_classic.py`), only while ACTIVE BURST is running. Windows reports no signal strength for Classic devices, so they show without a distance and are tagged `NO RSSI`. This is new: please report how it works on your machine.
 - Classic devices are tagged `BT CLASSIC`, typed from their Class of Device (Smartphone, Headset, Car Audio, Laptop, Wristwatch, ...) on every platform, and found with `is:classic`.
+- **One device, both radios.** When a Classic device is also seen over BLE, it is merged into that BLE entry and tagged `CLASSIC ADDR: <address>` instead of showing up twice. The link is made when the BLE advertisement carries the Classic address (Samsung TVs do), or when exactly one BLE device advertises the very same name (macOS hides BLE addresses, so the name is often all both sides share). Two devices with the same name are never merged.
 - Want to see both? Run **LIVE** on Linux, or press ACTIVE BURST on any platform. Want to be silent? Run **GHOST**, and accept that you will see BLE only.
 
 ## 📻 What ACTIVE BURST transmits (and why GHOST wins)

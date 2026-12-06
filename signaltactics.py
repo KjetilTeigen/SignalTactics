@@ -56,6 +56,9 @@ STATE_PREFIXES = ("POWER:", "STATUS:", "MGMT:")
 STATE_PHRASES = ("FINDMY OFFLINE BEACON", "WORN", "REMOVED")
 
 GATT_TAG = "GATT: "   # prefix for tags learned by Deep Interrogate (kept across packets)
+# Tags that come from somewhere other than the advertisement (Deep Interrogate,
+# a linked Classic inquiry): a new BLE packet must not wipe them.
+KEEP_TAG_PREFIXES = (GATT_TAG, "BT CLASSIC", "CLASSIC SERVICES:", "CLASSIC ADDR:")
 
 
 def state_tag_of(tags):
@@ -200,7 +203,7 @@ def master_telemetry_callback(device, adv):
     if intel_tags:
         # Keep only what Deep Interrogate added (GATT reads); every other tag is
         # replaced by this packet's, so an old state never lingers next to the new one.
-        saved_gatt_intel = [tag for tag in dev.get("intel", []) if tag.startswith(GATT_TAG)]
+        saved_gatt_intel = [tag for tag in dev.get("intel", []) if tag.startswith(KEEP_TAG_PREFIXES)]
         dev["intel"] = list(set(intel_tags + saved_gatt_intel))
     
     dev["velocity"] = round(smooth_rssi - old_rssi, 2)
@@ -411,6 +414,42 @@ is_bursting = False
 # on macOS and Windows, so there st_classic runs the inquiry during ACTIVE BURST.
 
 NO_RSSI_TAG = "NO RSSI (Windows inquiry)"
+CLASSIC_LINKS = {}   # Classic address -> key of the BLE device it was merged into
+
+
+def _classic_tags_for(dev, addr, cod, rssi, linked):
+    """Replace a device's Classic tags with fresh ones for this inquiry result."""
+    old = [t for t in dev.get("intel", [])
+           if t != "BT CLASSIC" and not t.startswith(("CLASSIC SERVICES:", "CLASSIC ADDR:"))
+           and t != NO_RSSI_TAG]
+    tags = st_classic.classic_tags(cod)
+    if linked:
+        tags.append(f"CLASSIC ADDR: {addr}")
+    elif rssi is None:
+        tags.append(NO_RSSI_TAG)
+    dev["intel"] = old + tags
+
+
+def find_ble_twin(addr, name):
+    """The BLE entry of the same physical device, or (None, "").
+
+    1. a BLE device that advertises this Classic address (e.g. a Samsung SEC-MAC)
+    2. otherwise exactly one BLE device advertising the very same real name
+       (macOS hides BLE addresses behind per-host UUIDs, so the name is often
+       the only thing both radios share). Two devices with that name: no link.
+    """
+    want = f"SEC-MAC: {addr}"
+    for key, d in SHARED_DEVICES.items():
+        if key != addr and not d.get("classic_only") and want in d.get("intel", []):
+            return key, "it advertises this Classic address"
+    n = name.strip().lower()
+    if len(n) >= 4:
+        hits = [k for k, d in SHARED_DEVICES.items()
+                if k != addr and not d.get("classic_only") and d.get("named")
+                and str(d.get("name", "")).strip().lower() == n]
+        if len(hits) == 1:
+            return hits[0], "same advertised name"
+    return None, ""
 
 
 def ingest_classic(rec):
@@ -425,6 +464,27 @@ def ingest_classic(rec):
     name = str(rec.get("name") or "").strip()
     rssi = rec.get("rssi")
 
+    # Same physical device already known over BLE? Merge instead of a second entry.
+    twin = CLASSIC_LINKS.get(addr)
+    why = "linked earlier"
+    if twin not in SHARED_DEVICES:
+        twin, why = find_ble_twin(addr, name)
+    if twin:
+        d = SHARED_DEVICES[twin]
+        first_link = CLASSIC_LINKS.get(addr) != twin
+        CLASSIC_LINKS[addr] = twin
+        standalone = SHARED_DEVICES.get(addr)
+        if standalone is not None and standalone.get("classic_only"):
+            del SHARED_DEVICES[addr]          # an earlier burst's separate entry
+        _classic_tags_for(d, addr, cod, rssi, linked=True)
+        if cod and not d.get("ble_class"):
+            d["ble_class"] = parse_cod(cod)
+        d["last_seen"] = now
+        if first_link:
+            log_event(twin, d.get("name", ""), "classic",
+                      f"{d.get('name', '')}: Classic {addr} is the same device ({why})")
+        return
+
     dev = SHARED_DEVICES.get(addr)
     if not dev or "mac" not in dev:
         dev = {
@@ -435,7 +495,7 @@ def ingest_classic(rec):
             "icon": icon, "appearance": "", "paired": False, "connected": False,
             "trusted": False, "modalias": "", "alias": "", "ble_class": "", "legacy": False,
             "blocked": False, "svc_resolved": False, "uuid_names": "", "intel": [],
-            "rssi": -100.0, "distance": calc_dist(-100, "N/A"),
+            "rssi": -100.0, "distance": calc_dist(-100, "N/A"), "classic_only": True,
         }
         SHARED_DEVICES[addr] = dev
 
@@ -447,9 +507,7 @@ def ingest_classic(rec):
     if cod:
         dev["ble_class"] = dev.get("ble_class") or parse_cod(cod)
     dev["connected"] = bool(dev.get("connected") or rec.get("connected"))
-    old = [t for t in dev.get("intel", [])
-           if t != "BT CLASSIC" and not t.startswith("CLASSIC SERVICES:") and t != NO_RSSI_TAG]
-    dev["intel"] = old + st_classic.classic_tags(cod) + ([] if rssi is not None else [NO_RSSI_TAG])
+    _classic_tags_for(dev, addr, cod, rssi, linked=False)
 
     if rssi is not None:
         if "kf" not in dev:

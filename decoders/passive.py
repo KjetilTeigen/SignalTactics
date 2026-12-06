@@ -72,7 +72,11 @@ def decode(device, adv, addr, shared_devices):
                         # Extract the embedded secondary MAC address
                         if len(hex_val) >= 22:
                             mac_embed = f"{hex_val[10:12]}:{hex_val[12:14]}:{hex_val[14:16]}:{hex_val[16:18]}:{hex_val[18:20]}:{hex_val[20:22]}"
-                            intel_tags.append(f"SEC-MAC: {mac_embed}")
+                            # Only some Samsung payload layouts carry an address at
+                            # these bytes (the Frame's type 0x6F does not): keep it
+                            # only if it is a registered Samsung address.
+                            if "samsung" in get_vendor(mac_embed, "public").lower():
+                                intel_tags.append(f"SEC-MAC: {mac_embed}")
                             
                         # TV Power State Extraction & Debouncing
                         if len(hex_val) >= 8:
