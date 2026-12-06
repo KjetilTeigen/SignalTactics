@@ -314,10 +314,18 @@ def analyze(rec, company_names=None):
             distinct = len({next(iter(v)) for v in judged.values() if len(v) == 1}) > 1
             changes_only_at_marks = changes > 0 and at_mark >= 0.8 * changes
             ordered = [seg_vals[si][0] for si in sorted(seg_vals)]
-            if consistent and distinct and changes_only_at_marks and not _is_climbing(ordered[1:] or ordered):
+            n_values = len(set(ordered))
+            # Proof of a state: some label came back with the same value again.
+            repeated = any(len(tops) >= 2 for l, tops in by_label.items() if l != BASELINE)
+            if consistent and distinct and changes_only_at_marks and n_values == 2 and not repeated:
+                # One change only: a state and a counter look exactly alike.
+                info["kind"] = "moved"
+                info["map"] = {l: f"{next(iter(v)):02X}" for l, v in label_value.items()}
+            elif consistent and distinct and changes_only_at_marks and (repeated or n_values > 2) \
+                    and not (n_values > 2 and _is_climbing(ordered)):
                 info["kind"] = "state"
                 info["map"] = {l: f"{next(iter(v)):02X}" for l, v in label_value.items()}
-            elif changes_only_at_marks and _is_climbing(values):
+            elif changes_only_at_marks and n_values > 2 and _is_climbing(values):
                 info["kind"] = "event counter"
                 info["sequence"] = [f"{v:02X}" for k, v in enumerate(ordered) if k == 0 or v != ordered[k - 1]]
                 parity = defaultdict(set)
@@ -391,16 +399,26 @@ def _draft_decoders(result, rec):
         cid = f["field"].split("0x")[1]
         head = [f'@passive_decoder(company_id="{cid}", name="{name}")', f"def {fn}(ctx):"]
         states = [b for b in f["bytes"] if b["kind"] == "state"]
+        unproven = False
+        if not states:
+            states = [b for b in f["bytes"] if b["kind"] == "moved"]
+            unproven = bool(states)
         if states:
-            run = [states[0]]                       # first run of adjacent state bytes
+            runs, cur = [], [states[0]]             # the longest run of adjacent bytes wins
             for b in states[1:]:
-                if b["index"] == run[-1]["index"] + 1:
-                    run.append(b)
+                if b["index"] == cur[-1]["index"] + 1:
+                    cur.append(b)
+                else:
+                    runs.append(cur)
+                    cur = [b]
+            runs.append(cur)
+            run = max(runs, key=len)
             lo, hi = run[0]["index"], run[-1]["index"]
             labels = [l for l in run[0]["map"] if l != BASELINE]
             sig = {l: "".join(b["map"].get(l, "??") for b in run) for l in labels}
             where = f"byte {lo}" if lo == hi else f"bytes {lo}-{hi}"
-            lines = head + [f'    """{name}: state from {where}. Contributed by: @your-github-handle"""',
+            note = " UNCONFIRMED: seen with one change only." if unproven else ""
+            lines = head + [f'    """{name}: state from {where}.{note} Contributed by: @your-github-handle"""',
                             f'    sig = mfg_payload(ctx, "{cid}")[{2 * lo}:{2 * hi + 2}]']
             for k, l in enumerate(sorted(labels)):
                 lines.append(f'    {"if" if k == 0 else "elif"} sig == "{sig[l]}":')
@@ -466,6 +484,9 @@ def format_report(res):
             if k == "state":
                 m = ", ".join(f"{l} = {v}" for l, v in sorted(b["map"].items()))
                 out.append(f"  byte {i:<3} STATE            {m}")
+            elif k == "moved":
+                m = ", ".join(f"{l} = {v}" for l, v in sorted(b["map"].items()))
+                out.append(f"  byte {i:<3} MOVED WITH YOU   {m}  (one change only: state or counter? repeat it to tell)")
             elif k == "event counter":
                 out.append(f"  byte {i:<3} EVENT COUNTER    {' -> '.join(b['sequence'])} (changes only when you change the device)")
                 if b.get("parity"):
