@@ -668,6 +668,30 @@ def tile_tracker(ctx):
         ctx["intel"].append("TILE TRACKER")
 
 
+# --- Bowers & Wilkins (LE audio) -------------------------------------------
+
+@passive_decoder(company_id="014F", name="Bowers & Wilkins")
+def bowers_wilkins_le(ctx):
+    """Bowers & Wilkins LE-audio headphones (advertised name e.g. LE_BWHP).
+
+    B&W advertise under their own company ID 0x014F (B&W Group Ltd.) alongside
+    a Google Fast Pair beacon, so the built-in detector labels them the
+    generic "Google Fast Pair Device". Refine that to the brand, mark audio.
+
+    Does NOT merge the rotating addresses: the advertised MAC is a Resolvable
+    Private Address and rotates for privacy, so each new address is a separate
+    row. Linking them needs the device IRK (bonding), out of scope for a
+    passive scanner.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    current = ctx.get("detected_type") or ""
+    if current in ("", "Google Fast Pair Device"):
+        ctx["detected_type"] = "Bowers & Wilkins (LE)"
+    ctx["icon"] = ctx.get("icon") or "audio-headset"
+    ctx["ble_class"] = ctx.get("ble_class") or "Audio / Headphones"
+    ctx["intel"].append("B&W GROUP (0x014F)")
+
 # --- Quick brand decoders (company ID -> label) ---
 
 # Wearables & fitness
