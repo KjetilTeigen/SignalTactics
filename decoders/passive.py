@@ -692,6 +692,40 @@ def bowers_wilkins_le(ctx):
     ctx["ble_class"] = ctx.get("ble_class") or "Audio / Headphones"
     ctx["intel"].append("B&W GROUP (0x014F)")
 
+# --- JBL Tune (LE audio, Airoha) -------------------------------------------
+
+@passive_decoder(company_id="0011", name="JBL Tune (LE)")
+def jbl_tune_le(ctx):
+    """JBL Tune 770NC-LE and similar Airoha-based JBL headphones.
+
+    These advertise their manufacturer block under company ID 0x0011
+    (Widcomm, Inc., a legacy Broadcom-stack ID) and NOT Harman's own 0x0057,
+    so match defensively: 0x0011 alone is too generic to claim, so only label
+    the device when the advertised name or the 0xFDDF service data agrees.
+    That keeps it from grabbing every unrelated legacy-Widcomm advertiser.
+
+    No POWER/STATUS/MGMT state is emitted. A single advertisement cannot
+    separate a rolling counter from a static flag, and the 6-byte payload
+    rotates the way Fast Pair data does, so there is nothing confirmed to
+    report yet. Capture with toggling and run hex_diff_analyzer.py first.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = (ctx.get("name") or "").upper()
+    svc = (ctx.get("svc_data_hex") or "").upper()
+
+    name_hit = "JBL" in name or "TUNE" in name
+    fddf_hit = "FDDF" in svc
+    if not (name_hit or fddf_hit):
+        return  # bare 0x0011 advertiser: not this device class
+
+    label = ctx.get("name") if name_hit else "JBL Tune series (LE)"
+    ctx["detected_type"] = ctx.get("detected_type") or label
+    ctx["icon"] = ctx.get("icon") or "audio-headset"
+    ctx["ble_class"] = ctx.get("ble_class") or "Audio / Headphones"
+    ctx["intel"].append("AIROHA LE AUDIO")
+    ctx["intel"].append("MFG CID 0x0011 (Widcomm legacy, not Harman 0x0057)")
+
 # --- Quick brand decoders (company ID -> label) ---
 
 # Wearables & fitness
