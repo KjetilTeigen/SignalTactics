@@ -726,6 +726,119 @@ def jbl_tune_le(ctx):
     ctx["intel"].append("AIROHA LE AUDIO")
     ctx["intel"].append("MFG CID 0x0011 (Widcomm legacy, not Harman 0x0057)")
 
+# --- Hisense TV remote (ERF-series, HID) ------------------------------------
+
+@passive_decoder(company_id="000D", name="Hisense TV Remote")
+def hisense_tv_remote(ctx):
+    """Hisense Bluetooth TV remotes (ERF-series, e.g. ERF2W38).
+
+    The remote advertises only on a key press, as an HID keyboard, under
+    company ID 0x000D (Texas Instruments, the SoC vendor, not Hisense). Its
+    manufacturer payload is FFFF followed by an ASCII model/firmware string
+    such as "ERF2W38V1.01". 0x000D is a generic chip-vendor ID shared by many
+    unrelated devices, so claim it only when the advertised name says Hisense
+    or the payload carries an ERF* model string.
+
+    No state is decoded: the remote only advertises transiently while a key is
+    pressed, which is activity, not a stable power state worth reporting.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = (ctx.get("name") or "").upper()
+    pay = (mfg_payload(ctx, "000D") or "").upper()
+
+    tail = pay[4:] if pay.startswith("FFFF") else pay
+    model = ""
+    try:
+        text = bytes.fromhex(tail).decode("ascii", "ignore")
+        text = "".join(c for c in text if 32 <= ord(c) < 127).strip()
+        if text.startswith("ERF"):
+            model = text
+    except ValueError:
+        model = ""
+
+    if "HISENSE" not in name and not model:
+        return  # generic Texas Instruments device, not a Hisense remote
+
+    ctx["detected_type"] = ctx.get("detected_type") or "Hisense TV Remote"
+    ctx["icon"] = ctx.get("icon") or "video-display"
+    ctx["ble_class"] = ctx.get("ble_class") or "Remote Control"
+    if model:
+        ctx["intel"].append("MODEL: " + model)
+    ctx["intel"].append("HISENSE REMOTE (HID, wakes on keypress)")
+
+# --- Samsung SmartThings appliance beacon (Fridge, Washer, ...) -------------
+
+@passive_decoder(company_id="0075", name="Samsung Appliance")
+def samsung_appliance(ctx):
+    """Samsung home appliances (fridge, washer, ...) seen over BLE.
+
+    Separate from the Samsung TV path, which handles the longer 0x4204 D2D
+    frame. Appliances emit an 8-byte beacon: a 4-byte ASCII model code then a
+    fixed 04 02 08 08 tail. The appliance kind comes from the advertised name
+    (Fridge / Washer); this only adds vendor and class so they stop showing as
+    generic "Bluetooth Classic". detected_type is set only when still empty, so
+    it never touches the TV decoder's label. No state is decoded: the beacon is
+    static across the whole capture.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    pay = (mfg_payload(ctx, "0075") or "").upper()
+    if len(pay) != 16 or not pay.endswith("04020808"):
+        return  # not the appliance beacon (TV/D2D frames are longer, start 42)
+    ctx["detected_type"] = ctx.get("detected_type") or "Samsung Appliance"
+    ctx["ble_class"] = ctx.get("ble_class") or "Appliance"
+    try:
+        code = bytes.fromhex(pay[:8]).decode("ascii", "ignore")
+        code = "".join(c for c in code if 32 <= ord(c) < 127).strip()
+        if code:
+            ctx["intel"].append("SAMSUNG APPLIANCE CODE: " + code)
+    except ValueError:
+        pass
+
+
+# --- Bose audio -------------------------------------------------------------
+
+@passive_decoder(company_id="3300", name="Bose Audio")
+def bose_audio(ctx):
+    """Bose audio gear (e.g. AE2 SoundLink) advertising a Bose service UUID.
+
+    Company ID 0x3300 seen here is outside the assigned SIG range, so do not
+    trust the ID alone: claim only when a Bose service UUID or the name
+    confirms it.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    uuid = (ctx.get("uuid_names") or "").upper()
+    name = (ctx.get("name") or "").upper()
+    if "BOSE" not in uuid and "BOSE" not in name:
+        return  # unverified 0x3300 advertiser
+    ctx["detected_type"] = ctx.get("detected_type") or "Bose Audio"
+    ctx["icon"] = ctx.get("icon") or "audio-headphones"
+    ctx["ble_class"] = ctx.get("ble_class") or "Audio"
+    ctx["intel"].append("BOSE")
+
+
+# --- Tuya smart-home device -------------------------------------------------
+
+@passive_decoder(company_id="07D0", name="Tuya Smart Device")
+def tuya_smart(ctx):
+    """Tuya-based smart-home devices (plugs, sensors, bulbs).
+
+    Identified by Tuya's 0xA201 service UUID alongside company ID 0x07D0. The
+    manufacturer payload is a rolling/encrypted blob, so only identification is
+    done, no state.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    uuid = (ctx.get("uuid_names") or "").upper()
+    if "A201" not in uuid:
+        return  # 0x07D0 without the Tuya service UUID: not confirmed Tuya
+    ctx["detected_type"] = ctx.get("detected_type") or "Tuya Smart Device"
+    ctx["icon"] = ctx.get("icon") or "network-wireless"
+    ctx["ble_class"] = ctx.get("ble_class") or "Smart Home"
+    ctx["intel"].append("TUYA (0xA201)")
+
 # --- Quick brand decoders (company ID -> label) ---
 
 # Wearables & fitness
