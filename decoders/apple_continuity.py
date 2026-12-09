@@ -1,0 +1,91 @@
+"""
+Apple Continuity (company ID 0x004C) manufacturer-data parser.
+
+The payload is a run of TLVs: type (1 byte), length (1 byte), body. One
+advertisement often carries several (e.g. AirPlay Target followed by type
+0x16). Message types and layouts follow the furiousMAC "continuity"
+reverse-engineering project (github.com/furiousMAC/continuity) and the
+papers it is based on (Martin et al. 2019, Celosia and Cunche 2020).
+Only clear-text fields are decoded; encrypted parts stay opaque.
+"""
+
+MSG_TYPES = {
+    0x01: "Overflow area (iOS background app advertising)",
+    0x02: "iBeacon",
+    0x03: "AirPrint",
+    0x05: "AirDrop",
+    0x06: "HomeKit",
+    0x07: "Proximity Pairing",
+    0x08: "Hey Siri",
+    0x09: "AirPlay Target",
+    0x0A: "AirPlay Source",
+    0x0B: "Magic Switch",
+    0x0C: "Handoff",
+    0x0D: "Tethering Target (Wi-Fi settings)",
+    0x0E: "Tethering Source (Instant Hotspot)",
+    0x0F: "Nearby Action",
+    0x10: "Nearby Info",
+    0x12: "Find My",
+}
+
+# Nearby Action (0x0F) action types, furiousMAC messages/nearby_action.md.
+NEARBY_ACTIONS = {
+    0x01: "Apple TV Setup", 0x04: "Mobile Backup", 0x05: "Watch Setup",
+    0x06: "Apple TV Pair", 0x07: "Internet Relay", 0x08: "Wi-Fi Password",
+    0x09: "iOS Setup", 0x0A: "Repair", 0x0B: "Speaker Setup", 0x0C: "Apple Pay",
+    0x0D: "Whole Home Audio Setup", 0x0E: "Developer Tools Pairing Request",
+    0x0F: "Answered Call", 0x10: "Ended Call", 0x11: "DD Ping", 0x12: "DD Pong",
+    0x13: "Remote Auto Fill", 0x14: "Companion Link Proximity",
+    0x15: "Remote Management", 0x16: "Remote Auto Fill Pong", 0x17: "Remote Display",
+}
+
+# Proximity Pairing (0x07) model IDs. Only entries confirmed by a published
+# source are named; any other ID is shown as hex.
+PP_MODELS = {
+    0x0E20: "AirPods Pro",   # furiousMAC messages/proximity_pairing.md
+}
+
+AIRPLAY_PORT = 7000
+
+
+def tlvs(hexstr):
+    """[(type, body_bytes), ...] from an Apple manufacturer payload (hex)."""
+    s = "".join(ch for ch in (hexstr or "") if ch in "0123456789abcdefABCDEF")
+    if len(s) % 2:
+        s = s[:-1]
+    try:
+        b = bytes.fromhex(s)
+    except ValueError:
+        return []
+    out, i = [], 0
+    while i + 2 <= len(b):
+        t, ln = b[i], b[i + 1]
+        if t == 0 and ln == 0:
+            break
+        out.append((t, b[i + 2:i + 2 + ln]))
+        i += 2 + ln
+    return out
+
+
+def describe(t, body):
+    """Tags for one TLV (list of strings)."""
+    tags = []
+    if t == 0x09 and len(body) >= 6:
+        ip = ".".join(str(x) for x in body[2:6])
+        port = ""
+        if len(body) >= 8:
+            p = int.from_bytes(body[6:8], "big")
+            port = f":{p}" if p == AIRPLAY_PORT else ""
+        tags.append(f"AIRPLAY TARGET: {ip}{port}")
+    elif t == 0x0F and len(body) >= 2:
+        name = NEARBY_ACTIONS.get(body[1])
+        tags.append(f"NEARBY ACTION: {name}" if name else f"NEARBY ACTION: TYPE 0x{body[1]:02X}")
+    elif t == 0x07 and len(body) >= 5 and body[0] == 0x01:
+        model = int.from_bytes(body[1:3], "big")
+        tags.append(f"MODEL: {PP_MODELS[model]}" if model in PP_MODELS else f"PP MODEL ID: 0x{model:04X}")
+        right, left = body[4] >> 4, body[4] & 0x0F
+        if left <= 10 and right <= 10:
+            tags.append(f"BATTERY: L {left * 10}% R {right * 10}%")
+    elif t == 0x07:
+        tags.append("PROXIMITY PAIRING (ENCRYPTED FORMAT)")
+    return tags
