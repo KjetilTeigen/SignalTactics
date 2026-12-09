@@ -108,4 +108,13 @@ def describe(t, body):
         # within seconds. Control Center Wi-Fi only disconnects, so "OFF" may
         # also mean "not connected".
         tags.append("WI-FI: ON" if body[1] & 0x04 else "WI-FI: OFF / DISCONNECTED")
+        # Data flags 0x01 and 0x02 each add one optional byte after the 3-byte
+        # tag (length = 5 + one per set bit). Verified on a test iPhone: 0x02
+        # cleared within seconds each time mobile data was turned off (twice)
+        # and came back each time it was turned on (twice), with Wi-Fi on.
+        # It also clears with Wi-Fi off or in airplane mode, and Wi-Fi-only
+        # devices never set it, so only "ON" is decoded; a clear bit says
+        # nothing about mobile data.
+        if body[1] & 0x02:
+            tags.append("MOBILE DATA: ON")
     return tags
