@@ -1119,7 +1119,8 @@ def plejd_mesh(ctx):
       0-3   header, not decoded (byte 3: the low 6 bits look constant within a
             mesh, the top 2 bits vary)
       4-9   the node's own Bluetooth address, little endian (matched the
-            advertising address on 81 of 81 nodes in a drive capture)
+            advertising address on 81 of 81 nodes in a drive capture, and
+            the GAP Device Name "P mesh <ADDRESS>" read by Deep Interrogate)
       10-15 candidate mesh / installation ID: identical for all nodes of one
             installation; 81 nodes fell into 21 distinct IDs. Shown as
             "(CANDIDATE)" until checked against a second known installation.
