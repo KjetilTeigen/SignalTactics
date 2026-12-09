@@ -152,7 +152,7 @@ Everything is saved automatically while the scanner runs, in one folder: `data/`
 | IEEE vendor database | Downloaded once on first run | `data/oui.csv` |
 | `raw_ble.py`, `hex_diff_analyzer.py` | Print to the terminal only | add `> myfile.txt` if you want a file |
 
-**LOAD** in the sidebar replays a `capture_*.jsonl` in real time, or brings back an exported `*_State_*.json`, decoded states included. One JSON object per line means every file opens in any text editor, `jq`, Python or a spreadsheet.
+**LOAD** in the sidebar opens a `capture_*.jsonl` or an exported `*_State_*.json` in replay mode. The engine controls become a replay bar with the capture's start and end time, a scrubber, play/pause and a speed selector (Instant, 60x, 10x, 1x), and the radar is switched off so the list scales to thousands of devices. Each replayed record is re-run through the current decoders, including drop-in modules in `decoders/private/`, so decoders added after a capture was recorded still apply. The stats strip shows how many devices were decoded, and its tiles filter the list (for example `is:undecoded` lists every device no decoder recognises yet). Replayed data is never written back to the capture log. One JSON object per line means every file opens in any text editor, `jq`, Python or a spreadsheet.
 
 > 🔒 `data/` is in `.gitignore` on purpose. Captures contain **other people's devices**: never commit or post a raw capture of a shared space. When you share a capture for a decoder, filter it down to your own device first.
 

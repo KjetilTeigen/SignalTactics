@@ -900,10 +900,9 @@ async def handle_config_post(request):
                 APP_CONFIG['adapters'] = new_adapters
                 restart_needed = True
                 
-        # Restarting live scanners means leaving any replay: stop the replay
-        # task so it stops writing into the device table.
-        if restart_needed and replay_task:
-            replay_task.cancel()
+        # Restarting live scanners means leaving any replay.
+        if restart_needed and REPLAY is not None:
+            await _end_replay(restart=False)
 
         if restart_needed:
             SYSTEM_STATUS = f"Restarting array as [{APP_CONFIG['engine_mode']}]..."
@@ -915,17 +914,35 @@ async def handle_config_post(request):
 
 async def handle_data(request):
     current_time = time.time()
+    replaying = APP_CONFIG.get("engine_mode") == "REPLAY"
+    lock = (request.query.get("lock") or "").upper()
+    try:
+        since = int(request.query.get("since", "0"))
+    except ValueError:
+        since = 0
+    # While replaying, send only records changed since the client's last version.
+    delta = replaying and since > 0
     active = {}
-    
-    # 5-Minute Purge Timer (300 seconds)
-    PURGE_THRESHOLD = 300 
-    
+
+    # 5-Minute Purge Timer (300 seconds). A replay is a fixed record of the
+    # past, so it is never purged for age.
+    PURGE_THRESHOLD = 300
+
     for mac, dev in list(SHARED_DEVICES.items()):
-        if (current_time - dev.get("last_seen", 0)) > PURGE_THRESHOLD:
+        if not replaying and (current_time - dev.get("last_seen", 0)) > PURGE_THRESHOLD:
             del SHARED_DEVICES[mac]
             continue
+        is_lock = mac.upper() == lock
+        if delta and not is_lock and dev.get("_v", 0) <= since:
+            continue
         try:
-            active[mac] = device_payload(mac, dev)
+            p = device_payload(mac, dev)
+            # Only the locked target's RSSI trend and GATT map are drawn, so the
+            # bulk feed leaves them out (they dominate the payload size).
+            if not is_lock:
+                p["history"] = []
+                p["gatt_data"] = []
+            active[mac] = p
         except Exception as exc:
             # One malformed record (e.g. from an old export) must never take
             # down the whole feed. Report it once and leave it out.
@@ -933,7 +950,12 @@ async def handle_data(request):
                 _BAD_RECORDS.add(mac)
                 print(f"[!] Skipping malformed device record {mac}: {exc!r}")
 
-    return web.json_response(_data_response(active))
+    resp = _data_response(active)
+    resp["delta"] = delta
+    resp["version"] = DATA_VERSION
+    resp["session"] = REPLAY_SESSION
+    resp["replay"] = _replay_status()
+    return web.json_response(resp)
 
 
 _BAD_RECORDS = set()
@@ -1001,7 +1023,11 @@ async def persistence_logger():
     logged_trackers = {} # MAC -> last_seen_timestamp
 
     while True:
-        await asyncio.sleep(60) 
+        await asyncio.sleep(60)
+        # Replayed records carry fresh timestamps but are not new observations:
+        # never write them back into the capture log.
+        if APP_CONFIG.get("engine_mode") == "REPLAY":
+            continue
         now_dt = datetime.now()
         now_date_str = now_dt.strftime("%Y-%m-%d")
         now_ts = time.time()
@@ -1131,81 +1157,293 @@ async def handle_export(request):
     except Exception as e:
         return web.json_response({"error": str(e)}, status=500)
 
-# Add this global variable near the top with active_scanner_tasks = []
+# ==========================================
+# --- REPLAY PLAYER ---
+# ==========================================
+# A loaded capture is played back by a controllable player (play/pause, seek,
+# speed, exit). Each replayed record is re-run through the current community
+# and private decoders, so decoders added after the capture was recorded still
+# apply. While replaying, live radio is ignored (master_telemetry_callback)
+# and the 5-minute purge is suspended (handle_data).
 replay_task = None
+REPLAY = None          # player state while a capture is loaded, else None
+DATA_VERSION = 0       # bumped on every replayed write; drives delta updates
+REPLAY_SESSION = 0     # bumped on every import, seek or exit; the UI resets its cache
 
-async def run_replay(lines, speed=1.0):
-    global SHARED_DEVICES
-    if not lines: return
+_ANON_VENDOR_WORDS = ("unknown", "unregistered", "private", "randomi")
 
-    # speed is a playback multiplier; speed <= 0 (or falsy) replays instantly
-    # so a 30-40 minute capture does not take 30-40 minutes to watch.
-    instant = not speed or speed <= 0
-    start_time = time.time()
-    first_log_time = lines[0]["last_seen"]
 
-    for entry in lines:
-        mac = entry["mac"]
-        if not instant:
-            # Original gap between packets, divided by the speed multiplier.
-            target_wait = (entry["last_seen"] - first_log_time) / speed - (time.time() - start_time)
-            if target_wait > 0: await asyncio.sleep(target_wait)
-        
-        # Shift timestamps to 'now' so UI doesn't think they are dead
-        time_shift = time.time() - entry["last_seen"]
-        entry["last_seen"] += time_shift
-        for h in entry.get("history", []):
-            h["t"] += (time_shift * 1000)
-        # Captures store the decoded state as "state"; the live table calls it "_state_tag".
-        entry.setdefault("_state_tag", entry.get("state", ""))
-        SHARED_DEVICES[mac] = entry
+def _bump_version():
+    global DATA_VERSION
+    DATA_VERSION += 1
+    return DATA_VERSION
+
+
+def _redecode_record(rec):
+    """Re-run the community and private decoders on one replayed record.
+
+    Seeded with the labels stored at capture time (the built-in decoder's
+    output), mirroring the live order: built-in first, registry fills gaps.
+    """
+    name = rec.get("name") or ""
+    advertised = "" if name.startswith("[") else name
+    ctx = {
+        "addr": rec.get("mac"), "name": advertised, "vendor": rec.get("vendor", ""),
+        "mfg_hex": rec.get("mfg") or "", "svc_data_hex": rec.get("svc_data") or "",
+        "uuid_names": rec.get("uuid_names") or "", "service_count": rec.get("services", 0),
+        "ble_class": rec.get("ble_class") or "", "icon": rec.get("icon") or "",
+        "detected_type": rec.get("dtype") or "", "intel": list(rec.get("intel") or []),
+    }
+    try:
+        decoder_registry.run_passive(ctx)
+    except Exception:
+        return
+    new_type = ctx.get("detected_type") or ""
+    if new_type and new_type != (rec.get("dtype") or ""):
+        rec["dtype"] = new_type
+        if not name or name.startswith("["):
+            rec["name"] = f"[{new_type}]"
+    rec["icon"] = ctx.get("icon") or rec.get("icon", "")
+    rec["ble_class"] = ctx.get("ble_class") or rec.get("ble_class", "")
+    seen = set()
+    rec["intel"] = [t for t in ctx.get("intel", []) if not (t in seen or seen.add(t))]
+    # Name the vendor from the Bluetooth company ID when the address gave none.
+    vendor = (rec.get("vendor") or "").lower()
+    if not vendor or any(w in vendor for w in _ANON_VENDOR_WORDS):
+        cid = (rec.get("mfg") or "")[:4].upper()
+        if cid in MFG_DICT:
+            rec["vendor"] = MFG_DICT[cid]
+
+
+def _apply_replay_entry(src):
+    """Insert one capture record into the device table as a fresh copy.
+
+    The source record stays untouched so a seek can replay it again.
+    Timestamps are shifted to now so ages in the UI read naturally.
+    """
+    rec = dict(src)
+    now = time.time()
+    shift = now - src["_cap_t"]
+    rec["last_seen"] = now
+    rec["history"] = [
+        {**h, "t": h["t"] + shift * 1000}
+        for h in (src.get("history") or []) if isinstance(h, dict) and "t" in h
+    ]
+    rec["intel"] = list(src.get("intel") or [])
+    rec.setdefault("_state_tag", src.get("state", ""))
+    _redecode_record(rec)
+    rec["_v"] = _bump_version()
+    SHARED_DEVICES[rec["mac"]] = rec
+
+
+def _playhead(r):
+    """Current playback position (capture time), interpolated while playing."""
+    if r["paused"] or r["done"] or r["speed"] <= 0:
+        return r["pos"]
+    p = r["anchor_cap"] + (time.time() - r["anchor_wall"]) * r["speed"]
+    return min(max(p, r["pos"]), r["end"])
+
+
+def _replay_reanchor(r):
+    r["anchor_wall"] = time.time()
+    r["anchor_cap"] = r["pos"]
+
+
+def _replay_status():
+    r = REPLAY
+    if r is None:
+        return None
+    return {
+        "file": r["file"], "start": r["start"], "end": r["end"], "pos": _playhead(r),
+        "index": r["index"], "total": r["n"], "speed": r["speed"],
+        "paused": r["paused"], "done": r["done"],
+    }
+
+
+async def replay_player(r):
+    """Apply capture records as the playhead reaches them. speed <= 0 is instant."""
+    try:
+        while r["index"] < r["n"]:
+            if r["paused"]:
+                await asyncio.sleep(0.1)
+                continue
+            entry = r["lines"][r["index"]]
+            if r["speed"] > 0:
+                due = r["anchor_wall"] + (entry["_cap_t"] - r["anchor_cap"]) / r["speed"]
+                wait = due - time.time()
+                if wait > 0:
+                    await asyncio.sleep(min(wait, 0.2))   # short naps keep pause/seek responsive
+                    continue
+            _apply_replay_entry(entry)
+            r["pos"] = max(r["pos"], entry["_cap_t"])
+            r["index"] += 1
+            if r["index"] % 500 == 0:
+                await asyncio.sleep(0)                    # stay responsive during instant playback
+        r["done"] = True
+        r["pos"] = r["end"]
+    except asyncio.CancelledError:
+        pass
+
+
+async def _stop_replay_task():
+    global replay_task
+    if replay_task:
+        replay_task.cancel()
+        await asyncio.gather(replay_task, return_exceptions=True)
+        replay_task = None
+
+
+async def _replay_seek(r, fraction):
+    """Rebuild the table as it was at a point in the capture, then keep playing."""
+    global REPLAY_SESSION, replay_task
+    fraction = min(max(fraction, 0.0), 1.0)
+    target = r["start"] + fraction * (r["end"] - r["start"])
+    await _stop_replay_task()
+    SHARED_DEVICES.clear()
+    REPLAY_SESSION += 1
+    r["index"] = 0
+    r["done"] = False
+    while r["index"] < r["n"] and r["lines"][r["index"]]["_cap_t"] <= target:
+        _apply_replay_entry(r["lines"][r["index"]])
+        r["index"] += 1
+        if r["index"] % 500 == 0:
+            await asyncio.sleep(0)
+    r["pos"] = target
+    if r["speed"] <= 0:
+        r["paused"] = True       # instant speed would jump straight to the end
+    if r["index"] >= r["n"]:
+        r["done"] = True
+        r["pos"] = r["end"]
+    _replay_reanchor(r)
+    replay_task = asyncio.create_task(replay_player(r))
+
+
+async def _end_replay(restart=True):
+    """Leave replay mode: drop the replayed table and optionally resume scanning."""
+    global REPLAY, REPLAY_SESSION, SYSTEM_STATUS
+    await _stop_replay_task()
+    pre = REPLAY["pre_engine"] if REPLAY else "LIVE"
+    REPLAY = None
+    REPLAY_SESSION += 1
+    SHARED_DEVICES.clear()
+    if restart:
+        APP_CONFIG["engine_mode"] = pre if pre in ("LIVE", "GHOST") else "LIVE"
+        await start_scanners()
+
+
+def _parse_capture(filename, data_text):
+    """Device records from a .jsonl capture or an exported .json state, oldest first."""
+    records = []
+    if filename.lower().endswith(".jsonl"):
+        for line in data_text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(o, dict) and o.get("mac"):
+                records.append(o)
+    else:
+        loaded = json.loads(data_text)
+        if isinstance(loaded, dict):
+            for mac, d in loaded.items():
+                if isinstance(d, dict):
+                    d.setdefault("mac", mac)
+                    records.append(d)
+    out = []
+    for o in records:
+        try:
+            o["_cap_t"] = float(o.get("last_seen"))
+        except (TypeError, ValueError):
+            continue
+        out.append(o)
+    out.sort(key=lambda o: o["_cap_t"])
+    return out
+
 
 async def handle_import(request):
-    global SYSTEM_STATUS, SHARED_DEVICES, replay_task
+    global SYSTEM_STATUS, REPLAY, REPLAY_SESSION, replay_task
     try:
         payload = await request.json()
-        filename = payload.get("filename", "")
-        data_text = payload.get("data", "")
+        filename = payload.get("filename") or "capture"
+        data_text = payload.get("data") or ""
         try:
-            speed = float(payload.get("speed", 1.0))
+            speed = max(float(payload.get("speed", 0)), 0.0)
         except (TypeError, ValueError):
-            speed = 1.0
+            speed = 0.0
+        if not filename.lower().endswith(".jsonl"):
+            speed = 0.0          # an exported state is a single moment: show it at once
 
-        # Kill live scanners and wait for them to actually stop, so no live
-        # packet lands in the table after we clear it for replay.
+        # Parse first, so a bad file leaves the current session untouched.
+        lines = _parse_capture(filename, data_text)
+        if not lines:
+            return web.json_response(
+                {"error": "no device records found (expected a SignalTactics capture .jsonl or exported state .json)"},
+                status=400)
+
+        # Stop live scanners (and wait for them) and any previous replay.
         for t in active_scanner_tasks: t.cancel()
         if active_scanner_tasks:
             await asyncio.gather(*active_scanner_tasks, return_exceptions=True)
         active_scanner_tasks.clear()
-        if replay_task: replay_task.cancel()
-        
+        pre_engine = REPLAY["pre_engine"] if REPLAY else APP_CONFIG.get("engine_mode", "LIVE")
+        await _stop_replay_task()
+
         APP_CONFIG["engine_mode"] = "REPLAY"
         SYSTEM_STATUS = f"REPLAYING: {filename}"
         SHARED_DEVICES.clear()
-
-        # Route logic based on file type
-        if filename.endswith(".jsonl"):
-            lines = [json.loads(line) for line in data_text.strip().split('\n') if line]
-            replay_task = asyncio.create_task(run_replay(lines, speed=speed))
-        else:
-            # An exported radar state: bring it back as a snapshot. Shift its
-            # timestamps to now so the 5-minute purge does not drop it at once.
-            loaded = json.loads(data_text)
-            now = time.time()
-            newest = max((float(d.get("last_seen", 0)) for d in loaded.values()), default=now)
-            shift = now - newest
-            for mac, d in loaded.items():
-                d["last_seen"] = float(d.get("last_seen", newest)) + shift
-                d.setdefault("mac", mac)
-                d.setdefault("_state_tag", d.get("state", ""))
-                for h in d.get("history") or []:
-                    if isinstance(h, dict) and "t" in h:
-                        h["t"] += shift * 1000
-            SHARED_DEVICES.update(loaded)
-            
-        return web.json_response({"status": "success"})
+        REPLAY_SESSION += 1
+        REPLAY = {
+            "file": filename, "lines": lines, "n": len(lines), "index": 0,
+            "start": lines[0]["_cap_t"], "end": lines[-1]["_cap_t"], "pos": lines[0]["_cap_t"],
+            "speed": speed, "paused": False, "done": False, "pre_engine": pre_engine,
+        }
+        _replay_reanchor(REPLAY)
+        replay_task = asyncio.create_task(replay_player(REPLAY))
+        return web.json_response({"status": "success", "records": len(lines)})
     except Exception as e:
         return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_replay_control(request):
+    """POST {"action": "play"|"pause"|"toggle"|"speed"|"seek"|"exit", "value": ...}"""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    r = REPLAY
+    if r is None:
+        return web.json_response({"error": "no replay loaded", "replay": None}, status=400)
+    action = body.get("action", "")
+    try:
+        if action in ("play", "pause", "toggle"):
+            if r["done"] and action in ("play", "toggle"):
+                r["paused"] = False
+                await _replay_seek(r, 0.0)               # play after the end restarts from the top
+            else:
+                pause = action == "pause" or (action == "toggle" and not r["paused"])
+                if pause and not r["paused"]:
+                    r["pos"] = _playhead(r)
+                    r["paused"] = True
+                elif not pause and r["paused"]:
+                    r["paused"] = False
+                    _replay_reanchor(r)
+        elif action == "speed":
+            r["pos"] = _playhead(r)
+            r["speed"] = max(float(body.get("value", 1)), 0.0)
+            _replay_reanchor(r)
+        elif action == "seek":
+            await _replay_seek(r, float(body.get("value", 0)))
+        elif action == "exit":
+            await _end_replay(restart=True)
+            return web.json_response({"status": "success", "replay": None})
+        else:
+            return web.json_response({"error": f"unknown action {action!r}"}, status=400)
+    except (TypeError, ValueError) as e:
+        return web.json_response({"error": f"bad value: {e}"}, status=400)
+    return web.json_response({"status": "success", "replay": _replay_status()})
 
 
 _UI_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_template.html")
@@ -1225,6 +1463,7 @@ async def main():
     app.router.add_get('/api/export', handle_export)
     app.router.add_get('/api/logs', handle_log_stats) 
     app.router.add_post('/api/import', handle_import)
+    app.router.add_post('/api/replay', handle_replay_control)
     app.router.add_post('/api/restart_bt', handle_restart_bt)
     app.router.add_post('/api/active_burst', handle_active_burst)
     app.router.add_post('/api/interrogate', handle_interrogate)
