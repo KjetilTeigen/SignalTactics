@@ -839,6 +839,70 @@ def tuya_smart(ctx):
     ctx["ble_class"] = ctx.get("ble_class") or "Smart Home"
     ctx["intel"].append("TUYA (0xA201)")
 
+# --- HP printers (company 0x0065) -------------------------------------------
+
+@passive_decoder(company_id="0065", name="HP Printer")
+def hp_printer(ctx):
+    """HP printers and other Hewlett-Packard BLE devices (company 0x0065).
+
+    0x0065 is HP's assigned SIG company ID, so the vendor is certain. HP
+    printers also advertise the 0xFE78 service UUID; when that is present the
+    device is labelled a printer, otherwise a generic HP device. Many of these
+    show up as "Unknown Device" carrying only 0xFE78, which this resolves.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    uuid = (ctx.get("uuid_names") or "").upper()
+    if "FE78" in uuid:
+        ctx["detected_type"] = ctx.get("detected_type") or "HP Printer"
+        ctx["ble_class"] = ctx.get("ble_class") or "Printer"
+    else:
+        ctx["detected_type"] = ctx.get("detected_type") or "HP Device"
+    ctx["intel"].append("HP (0x0065)")
+
+
+# --- Epson devices (company 0x0040) -----------------------------------------
+
+@passive_decoder(company_id="0040", name="Epson Device")
+def epson_device(ctx):
+    """Seiko Epson BLE devices (company 0x0040), typically EcoTank / Expression
+    printers with names like ET-xxxx, XP-xxxx or WF-xxxx.
+
+    0x0040 is Epson's assigned SIG company ID, so the vendor is certain; the
+    advertised name decides whether to call it a printer specifically. Resolves
+    units that otherwise show only as "Unknown Device".
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = (ctx.get("name") or "").upper()
+    is_printer = any(name.startswith(p) for p in
+                     ("ET-", "XP-", "WF-", "EP-", "EW-", "EC-", "L1", "L3", "L5", "L8"))
+    if is_printer:
+        ctx["detected_type"] = ctx.get("detected_type") or "Epson Printer"
+        ctx["ble_class"] = ctx.get("ble_class") or "Printer"
+    else:
+        ctx["detected_type"] = ctx.get("detected_type") or "Epson Device"
+    ctx["intel"].append("EPSON (0x0040)")
+
+
+# --- Nespresso Vertuo coffee machines ---------------------------------------
+
+@passive_decoder(company_id="2502", name="Nespresso Vertuo")
+def nespresso_vertuo(ctx):
+    """Nespresso Vertuo coffee machines (advertised names like Vertuo_CV6).
+
+    Company ID 0x2502 seen here is outside the assigned SIG range, so claim
+    only when the advertised name confirms a Vertuo machine.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = (ctx.get("name") or "").upper()
+    if "VERTUO" not in name:
+        return  # unverified 0x2502 advertiser
+    ctx["detected_type"] = ctx.get("detected_type") or "Nespresso Vertuo"
+    ctx["ble_class"] = ctx.get("ble_class") or "Appliance"
+    ctx["intel"].append("NESPRESSO VERTUO")
+
 # --- Quick brand decoders (company ID -> label) ---
 
 # Wearables & fitness
