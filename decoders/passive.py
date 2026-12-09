@@ -869,3 +869,25 @@ brand("0E29", "Flipper Zero",        "network-wireless", "FLIPPER ZERO")
 # Trackers & peripherals
 brand("08C3", "Chipolo Tracker",     "network-wireless", "CHIPOLO")
 brand("01DA", "Logitech Device",     "input-mouse",      "LOGITECH")
+
+
+# --- Private drop-in decoders ------------------------------------------------
+# Import any decoders/private/*.py modules so their @passive_decoder functions
+# self-register, without those modules living in this public repo. Used for
+# site-specific or sensitive (e.g. medical) decoders kept in a private repo.
+def _load_private_decoders():
+    import os
+    import importlib
+    pdir = os.path.join(os.path.dirname(__file__), "private")
+    if not os.path.isdir(pdir):
+        return
+    for entry in sorted(os.listdir(pdir)):
+        if entry.endswith(".py") and not entry.startswith("_"):
+            try:
+                importlib.import_module("decoders.private." + entry[:-3])
+            except Exception:
+                # A broken private module must never crash the scanner.
+                pass
+
+
+_load_private_decoders()
