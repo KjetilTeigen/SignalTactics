@@ -104,11 +104,21 @@ def _short_uuid(text):
     return ""
 
 
+_FULL128 = re.compile(r"[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}")
+_SIG_BASE = "-0000-1000-8000-00805F9B34FB"
+
+
 def service_uuids(ctx):
-    """Set of 16-bit service UUIDs (upper-case hex) seen in one advertisement,
-    gathered from the raw UUID list, the decoded names and the service data."""
+    """Set of service UUIDs seen in one advertisement, gathered from the raw
+    UUID list, the decoded names and the service data. SIG UUIDs appear as
+    4-hex 16-bit values ("FE0F"); vendor 128-bit UUIDs appear in full,
+    upper case ("31BA0001-6085-4726-BE45-040C957391B5")."""
     out = set()
     for u in ctx.get("service_uuids") or []:
+        full = str(u).strip().upper()
+        if _FULL128.fullmatch(full) and not full.endswith(_SIG_BASE):
+            out.add(full)
+            continue
         s = _short_uuid(u)
         if s:
             out.add(s)
@@ -120,6 +130,8 @@ def service_uuids(ctx):
         m = _HEX16.fullmatch(token)
         if m:
             out.add(m.group(1))
+        elif _FULL128.fullmatch(token) and not token.endswith(_SIG_BASE):
+            out.add(token)
         else:
             out.update(index.get(token, ()))
     for part in (ctx.get("svc_data_hex") or "").split("|"):
