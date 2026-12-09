@@ -1385,13 +1385,54 @@ def google_nest_cast(ctx):
 
 @passive_decoder(service_uuid="FEF3", name="Quick Share (Nearby)")
 def quick_share(ctx):
-    """Google Nearby / Quick Share: Android phones, Chromebooks and PCs that
-    are visible for Quick Share advertise the Google member UUID 0xFEF3 with
-    an encrypted Nearby header in the service data.
+    """Google Nearby Connections / Quick Share: Android phones, Chromebooks and
+    PCs that are visible for Quick Share advertise the Google member UUID
+    0xFEF3. The service data starts with the Nearby BLE v2 advertisement
+    header (google/nearby, ble_advertisement_header):
+      byte 0    version (bits 7-5, 2 = v2), extended-advertisement flag
+                (bit 4), number of advertisement slots (bits 3-0)
+      1-10      service-ID Bloom filter (which Nearby services are offered)
+      11-14     advertisement hash (hash over the offered advertisements)
+      15-16     PSM (L2CAP channel), optional
+    Anything after the header is the encrypted endpoint data and stays opaque.
+    The advertisement hash does not change when the phone rotates its address,
+    so the same phone shows the same ADV HASH under each new address.
 
     Contributed by: @KjetilTeigen (TeigenRF)
     """
     _tag(ctx, "Quick Share Device (Android / Nearby)", intel="GOOGLE NEARBY / QUICK SHARE")
+    p = _svc_payload(ctx, "FEF3")
+    if len(p) < 30:
+        return
+    try:
+        b0 = int(p[0:2], 16)
+    except ValueError:
+        return
+    version, extended, slots = b0 >> 5, (b0 >> 4) & 1, b0 & 0x0F
+    if version != 2:
+        ctx["intel"].append(f"NEARBY HDR: VERSION {version} (NOT V2, NOT DECODED)")
+        return
+    ctx["intel"].append(f"NEARBY V2: {slots} SLOT(S)" + (", EXTENDED ADV" if extended else ""))
+    ctx["intel"].append(f"NEARBY ADV HASH: {p[22:30]}")
+    rest = len(p) // 2 - 17
+    if rest > 0:
+        ctx["intel"].append(f"NEARBY DATA: {rest} BYTES (ENCRYPTED)")
+
+
+@passive_decoder(service_uuid="FCF1", name="Google 0xFCF1 (Android)")
+def google_fcf1(ctx):
+    """Google member UUID 0xFCF1. A Deep Interrogate of one such advertiser
+    showed GAP name "Android-<n>", a 0xFCF1 GATT service holding the Fast Pair
+    characteristic FE2C1237 and a 0xFEF3 (Nearby) service, i.e. an Android
+    phone. The service data is a type byte (0x04 in every sample so far)
+    followed by ~19 rotating bytes, not decoded.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    _tag(ctx, "Android Device (Google 0xFCF1)", "Phone", intel="GOOGLE 0xFCF1")
+    p = _svc_payload(ctx, "FCF1")
+    if len(p) >= 2:
+        ctx["intel"].append(f"FCF1 TYPE: {p[:2]}")
 
 
 # --- Location trackers -------------------------------------------------------
