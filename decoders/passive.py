@@ -1051,7 +1051,8 @@ def aqara_device(ctx):
 
 # --- Hamina Clip (Wi-Fi survey device) -------------------------------------
 
-@passive_decoder(name_match=r"HAMINA|TUSK|^CLIP-\d{3,}$", name="Hamina Clip")
+@passive_decoder(service_uuid=HAMINA_CLIP_UUID.upper(), name_match=r"HAMINA|TUSK|^CLIP-\d{3,}$",
+                 name="Hamina Clip")
 def hamina_clip(ctx):
     """Hamina Clip Wi-Fi site-survey device. Its u-blox BLE module advertises
     as "Hamina Tusk" with service UUID A4BCFEA8-E582-47EC-A8A8-90A3683F0D49;
@@ -1099,18 +1100,50 @@ def _tag(ctx, label, ble_class=None, icon=None, intel=None):
 
 # --- Plejd (smart lighting mesh) --------------------------------------------
 
-@passive_decoder(company_id="0377", name_match=r"^P mesh$", name="Plejd")
+PLEJD_SERVICE_UUID = "31BA0001-6085-4726-BE45-040C957391B5"
+
+
+def _rev_mac(hex12):
+    """'0B0545E2E6DC' (little endian) -> 'DC:E6:E2:45:05:0B'."""
+    return ":".join(hex12[i:i + 2] for i in range(10, -2, -2))
+
+
+@passive_decoder(company_id="0377", service_uuid=PLEJD_SERVICE_UUID,
+                 name_match=r"^P mesh$", name="Plejd")
 def plejd_mesh(ctx):
     """Plejd dimmers, relays and LED drivers. Company ID 0x0377 is allocated to
-    Plejd AB; the nodes advertise as "P mesh" while they relay the Plejd
-    lighting mesh, and many sit in the same building.
+    Plejd AB; nodes advertise as "P mesh" and/or the Plejd service UUID
+    31BA0001-6085-4726-BE45-040C957391B5 while they relay the lighting mesh.
+
+    Manufacturer payload, 17 bytes:
+      0-3   header, not decoded (byte 3: the low 6 bits look constant within a
+            mesh, the top 2 bits vary)
+      4-9   the node's own Bluetooth address, little endian (matched the
+            advertising address on 81 of 81 nodes in a drive capture)
+      10-15 candidate mesh / installation ID: identical for all nodes of one
+            installation; 81 nodes fell into 21 distinct IDs. Shown as
+            "(CANDIDATE)" until checked against a second known installation.
+      16    not decoded
+    Unknown fields are kept verbatim in a PLEJD RAW tag. No model, dim level
+    or on/off state is inferred.
 
     Contributed by: @KjetilTeigen (TeigenRF)
     """
     name = (ctx.get("name") or "").strip()
-    if name.upper() != "P MESH" and not mfg_payload(ctx, "0377"):
+    p = mfg_payload(ctx, "0377")
+    if (name.upper() != "P MESH" and not p
+            and PLEJD_SERVICE_UUID not in service_uuids(ctx)):
         return
     _tag(ctx, "Plejd Lighting (mesh node)", "Lighting", intel="PLEJD MESH")
+    if len(p) != 34:
+        return
+    node = _rev_mac(p[8:20])
+    ctx["intel"].append(f"NODE MAC: {node}")
+    addr = (ctx.get("addr") or "").upper()
+    if addr and addr != node:
+        ctx["intel"].append("NODE MAC DIFFERS FROM ADDRESS")
+    ctx["intel"].append(f"MESH: PLEJD {p[20:32]} (CANDIDATE)")
+    ctx["intel"].append(f"PLEJD RAW: HDR {p[0:8]} B16 {p[32:34]}")
 
 
 # --- Easee (EV chargers) ----------------------------------------------------

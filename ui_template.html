@@ -234,6 +234,7 @@
             <select id="cfg-group" class="cfg-select" style="margin:0; flex:1;">
                 <option value="type">Group: Type</option>
                 <option value="vendor">Group: Vendor</option>
+                <option value="mesh">Group: Mesh</option>
                 <option value="none">Group: None</option>
             </select>
             <select id="cfg-sort" class="cfg-select" style="margin:0; flex:1;">
@@ -1012,6 +1013,18 @@
             if (/POWER: ON|SCREEN ON|IN USE|ON WRIST|AWAKE|CONSOLE ACTIVE|WITH OWNER|MGMT: PRODUCTION|\bWORN\b/.test(t)) return 'on';
             return '';
         }
+        // Mesh grouping: decoders tag mesh members "MESH: <SYSTEM> <ID>", with
+        // " (CANDIDATE)" while the ID is not yet confirmed as an installation ID.
+        const NO_MESH = '~none';
+        function meshKey(dv) {
+            const t = (dv.intel || []).find(x => x.startsWith('MESH: '));
+            return t ? t.slice(6).replace(/ \(CANDIDATE\)$/, '') : NO_MESH;
+        }
+        function meshLabel(key) {
+            if (key === NO_MESH) return 'Not in a mesh';
+            const [sys, ...id] = key.split(' ');
+            return `${sys.charAt(0) + sys.slice(1).toLowerCase()} mesh ${id.join(' ')} (candidate ID)`;
+        }
         function deviceTags(dv) {
             const tags = (dv.intel || []).slice();
             if (dv.state && !tags.includes(dv.state)) tags.unshift(dv.state);   // last known state survives quiet packets
@@ -1098,17 +1111,19 @@
             } else {
                 const groups = new Map();
                 rest.forEach(dv => {
-                    const key = groupMode === 'vendor' ? vendorKey(dv) : getCategory(dv);
+                    const key = groupMode === 'vendor' ? vendorKey(dv) : groupMode === 'mesh' ? meshKey(dv) : getCategory(dv);
                     if (!groups.has(key)) groups.set(key, []);
                     groups.get(key).push(dv);
                 });
                 const keys = [...groups.keys()];
                 if (groupMode === 'type') keys.sort((a, b) => (CAT_ORDER[a] ?? 99) - (CAT_ORDER[b] ?? 99));
+                else if (groupMode === 'mesh') keys.sort((a, b) => (a === NO_MESH) - (b === NO_MESH) || groups.get(b).length - groups.get(a).length || a.localeCompare(b));
                 else keys.sort((a, b) => groups.get(b).length - groups.get(a).length || a.localeCompare(b));
                 keys.forEach(key => {
                     const items = groups.get(key);
                     const cat = groupMode === 'type' ? (CAT_BY_ID[key] || CAT_BY_ID.known) : null;
-                    h += groupHeader(key, cat ? cat.label : key, cat ? cat.color : '#8b949e', items, nowS);
+                    const label = cat ? cat.label : groupMode === 'mesh' ? meshLabel(key) : key;
+                    h += groupHeader(key, label, cat ? cat.color : (groupMode === 'mesh' && key !== NO_MESH ? '#c69026' : '#8b949e'), items, nowS);
                     if (!collapsed.has(groupMode + ':' + key)) items.forEach(dv => { h += rowHTML(dv, nowS); });
                     currentGroupKeys.push(key);
                 });

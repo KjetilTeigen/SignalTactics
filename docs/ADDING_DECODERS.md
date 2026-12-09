@@ -64,7 +64,7 @@ none:
 | Selector | Matches |
 | :--- | :--- |
 | `company_id="0499"` | a manufacturer block with that Bluetooth company ID |
-| `service_uuid="FE0F"` | that 16-bit service UUID, in the advertised service list or the service data |
+| `service_uuid="FE0F"` | that 16-bit service UUID, in the advertised service list or the service data. A vendor 128-bit UUID works too, written in full: `service_uuid="31BA0001-6085-4726-BE45-040C957391B5"` |
 | `name_match=r"^ZAP\d{6}"` | a regular expression, searched case-insensitively in the advertised name |
 
 Many devices send no manufacturer data at all (lights, headsets, cars), but do
