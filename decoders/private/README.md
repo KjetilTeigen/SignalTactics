@@ -1,23 +1,22 @@
 # Private drop-in decoders
 
-Drop `*.py` modules here to add passive decoders that must not live in the
-public repository (site-specific signatures, or sensitive device classes such
-as medical equipment subject to local data-governance rules).
+Extension point for passive decoders that should not be committed to the
+repository, such as site-specific signatures or sensitive device types.
 
-Each module uses the same contract as the community section of
+Any `*.py` module placed in this folder is imported automatically at startup
+and its decoders self-register. A module that fails to import is skipped and
+does not affect scanning.
+
+Modules use the same contract as the community section of
 `decoders/passive.py`:
 
 ```python
 from decoders.registry import passive_decoder, mfg_payload
 
-@passive_decoder(company_id="XXXX", name="My Device")
-def my_device(ctx):
+@passive_decoder(company_id="XXXX", name="Example Device")
+def example_device(ctx):
     ...
 ```
 
-Modules here are imported automatically at startup and their decoders
-self-register. A broken module is skipped, never crashing the scanner.
-
-This folder is gitignored except for `__init__.py`, `.gitignore` and this
-README, so your private modules stay local. Keep them in a separate private
-repository and deploy them into this folder.
+Everything in this folder is gitignored except `__init__.py`, `.gitignore`
+and this README, so modules placed here are not committed to this repository.
