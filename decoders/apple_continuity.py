@@ -113,8 +113,9 @@ def describe(t, body):
         # cleared within seconds each time mobile data was turned off (twice)
         # and came back each time it was turned on (twice), with Wi-Fi on.
         # It also clears with Wi-Fi off or in airplane mode, and Wi-Fi-only
-        # devices never set it, so only "ON" is decoded; a clear bit says
-        # nothing about mobile data.
+        # devices never set it, so only "ON" is decoded here; the scanner adds
+        # "MOBILE DATA: OFF" for an address already seen with it on, while
+        # Wi-Fi is on (signaltactics.apply_mobile_data).
         if body[1] & 0x02:
             tags.append("MOBILE DATA: ON")
     return tags
