@@ -95,6 +95,8 @@ def describe(t, body):
         clip = "YES" if body[0] else "NO"
         seq = int.from_bytes(body[1:3], "little")
         tags.append(f"HANDOFF: SEQ 0x{seq:04X}, CLIPBOARD COPY {clip}")
+    elif t == 0x12 and len(body) == 2:
+        tags.append(f"FIND MY: STATUS {body[0]:02X}, KEY BITS {body[1] & 0x03}")
     elif t == 0x10 and len(body) >= 2:
         # Status/action byte and data flags, shown raw. On a test iPhone the
         # status byte went 0x7C -> 0x34 on screen on and back on screen off

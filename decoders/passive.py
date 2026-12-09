@@ -240,37 +240,19 @@ def decode(device, adv, addr, shared_devices):
                             intel_tags.append("ACTIVE: NEARBY INFO")
                             detected_type = "Apple Device"
                             
-                    # 0x12 = Continuity Heartbeat / Device State (FindMy & AirTag Support)
-                    elif hex_val.startswith("12"): 
-                        # v[1] is the length. 0x19 (25 bytes) means it is an Offline FindMy Beacon
+                    # 0x12 = Find My. Length 0x19 is the separated / offline form with
+                    # the public key. The 2-byte form carries a status byte and a value
+                    # that is only ever 0-3: the key-overflow bits (the long form has the
+                    # same 2-bit field), not a device class. A test iPhone sent 0x03,
+                    # which the old decoder called "iPad", so no device type is claimed.
+                    elif hex_val.startswith("12"):
                         if len(v) >= 2 and v[1] == 0x19:
                             intel_tags.append("ACTIVE: FINDMY OFFLINE BEACON")
                             detected_type = "Apple FindMy Device"
-                            icon = "network-wireless"  
+                            icon = "network-wireless"
                         else:
-                            intel_tags.append("ACTIVE: CONTINUITY HEARTBEAT")
-                            
-                            # In type 0x12, byte 3 (v[3]) is the explicit Hardware Class ID
-                            if len(v) >= 4:
-                                device_class = v[3]
-                                if device_class == 0x02:
-                                    detected_type = "Apple iPhone"
-                                    icon = "phone"
-                                elif device_class == 0x03:
-                                    detected_type = "Apple iPad"
-                                    icon = "phone"
-                                elif device_class == 0x01 or device_class == 0x09:
-                                    detected_type = "Apple Mac"
-                                    icon = "computer"
-                                #THE AIRTAG FIX: Class 00 = Accessory (Safe/With Owner)
-                                elif device_class == 0x00:
-                                    detected_type = "Apple AirTag / Accessory"
-                                    icon = "network-wireless"
-                                    intel_tags.append("STATUS: WITH OWNER / SAFE")
-                                else:
-                                    detected_type = f"Apple Device (Class: {hex(device_class)})"
-                            else:
-                                detected_type = "Apple iOS/Mac Device"
+                            intel_tags.append("ACTIVE: FINDMY")
+                            detected_type = "Apple Find My Device"
                     # --- APPLE FALLBACKS ---
                     elif hex_val.startswith("16"): 
                         intel_tags.append("ACTIVE: NEARBY ACTION"); detected_type = "Apple Nearby Device"
@@ -1115,6 +1097,15 @@ def apple_continuity(ctx):
     if 0x05 not in types:
         while "ACTIVE: AIRDROP" in ctx["intel"]:
             ctx["intel"].remove("ACTIVE: AIRDROP")
+    if types == [0x12] and len(msgs[0][1]) == 2:
+        # Old decoder guessed iPhone/iPad/Mac/AirTag from the key bits and
+        # added a "with owner" state from them; neither holds.
+        while "STATUS: WITH OWNER / SAFE" in ctx["intel"]:
+            ctx["intel"].remove("STATUS: WITH OWNER / SAFE")
+        if ctx.get("detected_type") in ("Apple iPhone", "Apple iPad", "Apple Mac",
+                                        "Apple AirTag / Accessory", "Apple iOS/Mac Device") \
+                or str(ctx.get("detected_type") or "").startswith("Apple Device (Class"):
+            ctx["detected_type"] = "Apple Find My Device"
     label = next((_APPLE_LABELS[t] for t in types if t in _APPLE_LABELS), None)
     if label and ctx.get("detected_type") in ("", None, "Apple AirDrop", "Apple Device",
                                               "Apple iOS/Mac Device"):
