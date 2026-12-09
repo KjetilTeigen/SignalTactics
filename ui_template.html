@@ -140,6 +140,16 @@
         .stat { background: var(--panel); padding: 9px 14px; }
         .stat .v { font-size: 1.2rem; font-weight: bold; color: white; font-family: monospace; }
         .stat .l { font-size: 0.68rem; color: var(--sub); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 2px; }
+        .stat.clickable { cursor: pointer; }
+        .stat.clickable:hover { background: #1f2a3d; }
+        .rp-file { font-family: monospace; font-size: 0.8rem; color: white; word-break: break-all; margin-bottom: 10px; }
+        .rp-times { display: flex; justify-content: space-between; font-family: monospace; font-size: 0.72rem; color: var(--sub); }
+        .rp-times .rp-pos { color: var(--green); font-weight: bold; }
+        #rp-seek { width: 100%; margin: 6px 0; accent-color: #5cd65c; }
+        .rp-meta { font-size: 0.7rem; color: var(--sub); margin-bottom: 10px; line-height: 1.4; }
+        .rp-row { display: flex; gap: 8px; }
+        .rp-row button, .rp-row select { width: auto; flex: 1; margin: 0; }
+        .rp-row button { background: #5cd65c; border-color: #5cd65c; color: #0b0e14; }
         td.state-cell .intel-badge { margin-top: 0; }
         th { border-bottom: none; box-shadow: inset 0 -1px 0 var(--border); }
         .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
@@ -160,7 +170,8 @@
         <div id="sys-status" class="status-box">SYNCING...</div>
         
         <div style="background: #0b0e14; padding: 12px; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 15px;">
-            <h3 style="margin: 0 0 10px 0; font-size: 0.8rem; color: var(--sub); text-transform: uppercase; letter-spacing: 1px;">⚙️ Engine Config</h3>
+            <h3 style="margin: 0 0 10px 0; font-size: 0.8rem; color: var(--sub); text-transform: uppercase; letter-spacing: 1px;"><span id="cfg-title-live">⚙️ Engine Config</span><span id="cfg-title-replay" style="display: none;">Replay</span></h3>
+            <div id="live-controls">
 
             <label style="font-size: 0.75rem; color: var(--sub); display: block; margin-bottom: 5px;">HCI Engine</label>
             <select id="cfg-engine" class="cfg-select" style="margin-bottom: 15px;">
@@ -178,6 +189,23 @@
             <button id="btn-active-burst" style="background: #f0883e; border: none; margin-top: 10px; color: #0b0e14; font-weight: bold;" title="ACTIVE BURST transmits for 15 seconds at full power: BLE scan requests on the three advertising channels, and a Bluetooth Classic inquiry that hops across the whole 2.4 GHz band without adaptive frequency hopping. It is clearly visible on a spectrum analyzer and can trigger energy detect on nearby Wi-Fi radios. GHOST mode never transmits.">15s ACTIVE BURST</button>
             <div class="burst-note">Transmits for 15 s (BLE + Classic inquiry). Visible on a spectrum analyzer and can disturb nearby Wi-Fi. GHOST never transmits.</div>
             <button id="btn-restart-bt" class="danger-outline" style="margin-top: 10px;">RESTART BLUEZ</button>
+            </div>
+            <div id="replay-controls" style="display: none;">
+                <div class="rp-file" id="rp-file">-</div>
+                <div class="rp-times"><span id="rp-start">--:--:--</span><span id="rp-pos" class="rp-pos">--:--:--</span><span id="rp-end">--:--:--</span></div>
+                <input type="range" id="rp-seek" min="0" max="1000" step="1" value="0" title="Drag to jump to a point in the capture">
+                <div class="rp-meta" id="rp-meta">-</div>
+                <div class="rp-row">
+                    <button id="rp-play">PAUSE</button>
+                    <select id="rp-speed" class="cfg-select" title="Playback speed">
+                        <option value="0">Instant</option>
+                        <option value="60">60x</option>
+                        <option value="10">10x</option>
+                        <option value="1">1x</option>
+                    </select>
+                </div>
+                <button id="rp-exit" class="danger-outline" style="margin-top: 10px;">EXIT REPLAY, BACK TO LIVE</button>
+            </div>
         </div>
 
         <div class="search-wrap">
@@ -194,7 +222,7 @@
             <code>dist&lt;2</code> <code>seen&lt;30</code> <code>is:new</code> <code>is:near</code>
             <code>-is:anon</code> <code>mfg:004c</code> <code>is:on</code> <code>type:tv is:standby</code><br>
             Fields: name, mac, vendor, type, intel, mfg, uuid, rssi, dist, seen, tx.<br>
-            Flags (<b>is:</b>): named, anon, new, near, live, stale, target, connected, paired, classic, longrange.<br>State (<b>is:</b>): on, standby, off, alert, stateful (any decoded state).<br>
+            Flags (<b>is:</b>): named, decoded, undecoded, anon, new, near, live, stale, target, connected, paired, classic, longrange.<br>State (<b>is:</b>): on, standby, off, alert, stateful (any decoded state).<br>
             Prefix <b>-</b> to exclude, use <b>|</b> for "or", quotes for phrases.
         </div>
         <div class="chip-row">
@@ -312,6 +340,8 @@
         let hoveredMac = "NONE";
         let searchQuery = "";
         let globalData = [];
+        let replayState = null, replayWideSaved = null, rpScrubbing = false;   // replay mode
+        let devCache = new Map(), dataVersion = 0, dataSession = null;          // delta feed cache
         const HOST_LABEL = "__HOST_LABEL__";
         let activeFilters = new Set();   // empty = all categories
         let radarZoom = null;        // null = auto-scale, else meters
@@ -411,6 +441,7 @@
         // ================= DEVICE CATEGORIES (grouping, legend, radar colours) =================
         const CATEGORIES = [
             { id: 'tracker',   label: 'Trackers & Find My',   color: '#ffd33d' },
+            { id: 'medical',   label: 'Medical',              color: '#ff4d4d' },
             { id: 'tv',        label: 'TVs & set-top boxes',  color: '#f778ba' },
             { id: 'wearable',  label: 'Watches & wearables',  color: '#39d0d8' },
             { id: 'audio',     label: 'Audio',                color: '#f0883e' },
@@ -419,6 +450,7 @@
             { id: 'vr',        label: 'VR / Meta',            color: '#d2a8ff' },
             { id: 'sensor',    label: 'Sensors & DIY',        color: '#3fb950' },
             { id: 'infra',     label: 'Infrastructure',       color: '#a5d6ff' },
+            { id: 'home',      label: 'Home & office',        color: '#c69026' },
             { id: 'apple',     label: 'Other Apple',          color: '#7ee8f2' },
             { id: 'google',    label: 'Google / Android',     color: '#56d364' },
             { id: 'samsung',   label: 'Samsung',              color: '#1f6feb' },
@@ -434,6 +466,7 @@
         // is never filed under "wearable" just because of its icon.
         const RULES = [
             ['tracker',   /airtag|find ?my|tile tracker|chipolo|smarttag|tracker|tractive/],
+            ['medical',   /medical|\bcgm\b|glucose|cpap|ventilator|insulin|infusion|hearing aid|pulse ?ox/],
             ['tv',        /\btv\b|smart ?tv|webos|set-top|\bstb\b|bravia|smartthings|vantiva|altibox|chromecast|power: (on|standby|deep)|art mode/],
             ['wearable',  /watch|garmin|amazfit|mi band|polar|suunto|withings|fitbit|wearable|wrist/],
             ['audio',     /airpods|audio|headset|headphone|speaker|sonos|bose|jbl|harman|beats|marshall|zound|jabra|soundcore|earbud|\bbuds\b|\becho\b|\bwh-|\bwf-/],
@@ -442,6 +475,7 @@
             ['computer',  /macbook|imac|mac mini|apple mac|windows|laptop|desktop|workstation|computer|surface/],
             ['sensor',    /ruuvi|xiaomi|esp32|espressif|nordic|flipper|beacon|sensor|thermo|hamina/],
             ['infra',     /aruba|access point|mesh node/],
+            ['home',      /printer|epson|appliance|nespresso|vertuo|coffee|fridge|washer|dishwasher|vacuum|tuya|smart home|thermostat|\blamp\b|\bbulb\b/],
             ['apple',     /apple/],
             ['google',    /google|android|\bnest\b/],
             ['samsung',   /samsung/],
@@ -537,9 +571,14 @@
             }
         }
 
+        // No decoder identified the device: no type and no Bluetooth device class.
+        function isUndecoded(dv) { return !dv.dtype && !dv.ble_class; }
+
         function isFlag(dv, flag, nowS) {
             switch (flag) {
                 case 'named': return !!dv.named;
+                case 'undecoded': return isUndecoded(dv);
+                case 'decoded': return !isUndecoded(dv);
                 case 'anon': case 'anonymous': return isAnon(dv);
                 case 'new': return dv.firstSeen ? (nowS - dv.firstSeen) < 60 : false;
                 case 'near': case 'close': return dv.distance <= alertThreshold;
@@ -737,7 +776,19 @@
             if (!el || !wideMode) return;
             const nowS = Date.now() / 1000;
             const st = sessionStats || {};
-            const tiles = [
+            const rp = replayState;
+            const total = globalData.length;
+            const notDec = rp ? globalData.filter(isUndecoded).length : 0;
+            const pct = total ? Math.round((total - notDec) * 100 / total) : 0;
+            const tiles = rp ? [
+                ['Devices in replay', total],
+                ['Decoded', `${total - notDec} (${pct}%)`, 'is:decoded'],
+                ['Not decoded', notDec, 'is:undecoded'],
+                ['Named', globalData.filter(d => d.named).length, 'is:named'],
+                ['Anonymous', globalData.filter(d => getCategory(d) === 'anon').length, 'type:anon'],
+                ['Capture length', fmtSpan(rp.end - rp.start)],
+                ['Snapshots', `${rp.index} / ${rp.total}`]
+            ] : [
                 ['Live now', globalData.filter(d => (nowS - d.lastSeen) <= 10).length],
                 ['In view', globalData.length],
                 ['Named in view', globalData.filter(d => d.named).length],
@@ -746,7 +797,7 @@
                 ['Named this session', st.named_total !== undefined ? st.named_total : '-'],
                 ['Session time', st.since ? fmtDur(nowS - st.since) : '-']
             ];
-            const h = tiles.map(([l, v]) => `<div class="stat"><div class="v">${escEvent(v)}</div><div class="l">${l}</div></div>`).join('');
+            const h = tiles.map(([l, v, q]) => `<div class="stat${q ? ' clickable' : ''}"${q ? ` data-q="${escEvent(q)}" title="Click to list these devices"` : ''}><div class="v">${escEvent(v)}</div><div class="l">${l}</div></div>`).join('');
             if (el.innerHTML !== h) el.innerHTML = h;
         }
 
@@ -998,7 +1049,7 @@
             const live = items.filter(d => (nowS - d.lastSeen) <= 10).length;
             return `<tr class="grp-hdr${open ? ' open' : ''}" data-grp="${escEvent(key)}"><td colspan="${cols()}">
                 <span class="chev"></span><span class="cat-dot" style="background:${color}; margin-left:8px;"></span><span class="grp-name">${escEvent(label)}</span><span class="grp-cnt">${items.length}</span>
-                <span class="grp-meta">${live} live &middot; best ${best} dBm &middot; nearest ${near} m</span></td></tr>`;
+                <span class="grp-meta">${replayState ? '' : `${live} live &middot; `}best ${best} dBm &middot; nearest ${near} m</span></td></tr>`;
         }
 
         function updateTable() {
@@ -1074,6 +1125,7 @@
                     };
                     // -----------------------------------
 
+                    if (!t.history || !t.history.length) return;   // trend arrives with the next tick
                     const times = t.history.map(x => new Date(x.t));
                     const rssis = t.history.map(x => x.r);
                     
@@ -1190,6 +1242,76 @@
                 if (finderTimer) { clearTimeout(finderTimer); finderTimer = null; }
             }
         }
+
+        // ================= REPLAY MODE =================
+        // While a capture is loaded the engine controls become a replay bar and the
+        // radar is switched off (the list scales to thousands of devices; the radar does not).
+        function fmtClock(ts) {
+            if (!ts) return '--:--:--';
+            return new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+        }
+        function fmtSpan(s) {
+            s = Math.max(0, Math.round(s || 0));
+            const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+            const ss = String(sec).padStart(2, '0');
+            return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+        }
+        async function rpPost(action, value) {
+            try {
+                const r = await fetch('/api/replay', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ action, value }) });
+                const j = await r.json();
+                if ('replay' in j) { renderReplay(j.replay); updateUI(); }
+            } catch (e) { console.error(e); }
+        }
+        function renderReplay(rp) {
+            const was = !!replayState, on = !!rp;
+            replayState = rp;
+            document.body.classList.toggle('replay-mode', on);
+            document.getElementById('live-controls').style.display = on ? 'none' : '';
+            document.getElementById('replay-controls').style.display = on ? '' : 'none';
+            document.getElementById('cfg-title-live').style.display = on ? 'none' : '';
+            document.getElementById('cfg-title-replay').style.display = on ? '' : 'none';
+            if (on && !was) {                       // entering replay: radar off, wide list
+                replayWideSaved = wideMode;
+                if (!wideMode) { wideMode = true; setLayoutChrome(); }
+            } else if (!on && was) {                // leaving replay: restore the layout
+                if (replayWideSaved !== null && wideMode !== replayWideSaved) { wideMode = replayWideSaved; setLayoutChrome(); }
+                replayWideSaved = null;
+            }
+            if (!on) return;
+            const span = Math.max(rp.end - rp.start, 0);
+            const el = id => document.getElementById(id);
+            el('rp-file').textContent = rp.file;
+            el('rp-start').textContent = fmtClock(rp.start);
+            el('rp-end').textContent = fmtClock(rp.end);
+            if (!rpScrubbing) {
+                el('rp-pos').textContent = fmtClock(rp.pos);
+                el('rp-seek').value = span > 0 ? Math.round((rp.pos - rp.start) / span * 1000) : 1000;
+            }
+            const state = rp.done ? 'finished' : rp.paused ? 'paused' : (rp.speed > 0 ? `playing ${rp.speed}x` : 'loading');
+            el('rp-meta').textContent = `${fmtSpan(rp.pos - rp.start)} / ${fmtSpan(span)}  |  snapshot ${rp.index} of ${rp.total}  |  ${state}`;
+            el('rp-play').textContent = rp.done ? 'REPLAY AGAIN' : (rp.paused ? 'PLAY' : 'PAUSE');
+            const sp = el('rp-speed');
+            if (document.activeElement !== sp) sp.value = String(rp.speed);
+        }
+        const rpSeek = document.getElementById('rp-seek');
+        rpSeek.addEventListener('input', () => {
+            rpScrubbing = true;
+            const rp = replayState;
+            if (rp) document.getElementById('rp-pos').textContent = fmtClock(rp.start + (rp.end - rp.start) * rpSeek.value / 1000);
+        });
+        rpSeek.addEventListener('change', async () => { rpScrubbing = false; await rpPost('seek', rpSeek.value / 1000); });
+        document.getElementById('rp-play').onclick = () => rpPost('toggle');
+        document.getElementById('rp-speed').onchange = (e) => rpPost('speed', parseFloat(e.target.value));
+        document.getElementById('rp-exit').onclick = () => rpPost('exit');
+        // Coverage tiles act as quick filters ("Not decoded" lists exactly the devices with no decoder yet).
+        document.getElementById('stats-strip').addEventListener('click', (e) => {
+            const tile = e.target.closest('.stat[data-q]');
+            if (!tile) return;
+            const box = document.getElementById('search');
+            box.value = box.value.trim() === tile.dataset.q ? '' : tile.dataset.q;   // click again to clear
+            box.dispatchEvent(new Event('input'));
+        });
 
         function updateUI() { updateTable(); updateHUD(); updateRadar(); }
 
@@ -1311,7 +1433,10 @@
 
         async function fetchLoop() {
             try {
-                const r = await fetch('/api/data');
+                const qs = new URLSearchParams();
+                if (dataVersion) qs.set('since', dataVersion);
+                if (currentTarget && currentTarget !== 'NONE') qs.set('lock', currentTarget);
+                const r = await fetch('/api/data' + (qs.toString() ? '?' + qs.toString() : ''));
                 const d = await r.json();
                 
                 document.getElementById('sys-status').innerText = d.status;
@@ -1334,11 +1459,17 @@
                     document.getElementById('cfg-thresh').value = d.config.alertThreshold;
                     // document.getElementById('cfg-active-scan').checked = d.config.activeScan;
                     document.getElementById('cfg-thresh-val').innerText = parseFloat(d.config.alertThreshold).toFixed(1);
-                    document.getElementById('cfg-engine').value = d.config.engine;
+                    if (d.config.engine === 'LIVE' || d.config.engine === 'GHOST') document.getElementById('cfg-engine').value = d.config.engine;
                     alertThreshold = d.config.alertThreshold;
                     configLoaded = true;
                 }
-                globalData = Object.values(d.devices);
+                // A new replay session (import, seek, exit) invalidates the cache.
+                if (d.session !== dataSession) { devCache = new Map(); dataSession = d.session; }
+                if (d.delta) { for (const [m, dv] of Object.entries(d.devices)) devCache.set(m, dv); }
+                else devCache = new Map(Object.entries(d.devices));
+                dataVersion = d.version || 0;
+                globalData = [...devCache.values()];
+                renderReplay(d.replay || null);
                 sessionStats = d.stats || null;
                 recRender(d.recording || null);
                 renderEvents(d.events);
