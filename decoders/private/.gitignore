@@ -1,0 +1,5 @@
+# Keep the folder and its package marker in git, ignore the private modules.
+*
+!.gitignore
+!__init__.py
+!README.md
