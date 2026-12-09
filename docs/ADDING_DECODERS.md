@@ -57,12 +57,38 @@ def ruuvi_tag(ctx):
     ctx["intel"].append("RUUVI TAG")
 ```
 
-`company_id` is matched against every manufacturer block the device advertises;
-pass `None` to run on every advertisement (for example to match on a service UUID
-instead). To get the raw payload bytes for a company, use
-`mfg_payload(ctx, "0499")`: it returns the payload as upper-case hex without the
-company ID, or an empty string. Your
-function receives one `ctx` dict and mutates it in place:
+Selectors decide which advertisements a decoder is called for. It runs when
+any one of its selectors matches, and for every advertisement when it declares
+none:
+
+| Selector | Matches |
+| :--- | :--- |
+| `company_id="0499"` | a manufacturer block with that Bluetooth company ID |
+| `service_uuid="FE0F"` | that 16-bit service UUID, in the advertised service list or the service data |
+| `name_match=r"^ZAP\d{6}"` | a regular expression, searched case-insensitively in the advertised name |
+
+Many devices send no manufacturer data at all (lights, headsets, cars), but do
+advertise a service UUID allocated to their maker, or a structured name:
+
+```python
+@passive_decoder(service_uuid="FE0F", name="Philips Hue")
+def philips_hue(ctx):
+    """Philips Hue lights (0xFE0F is allocated to Signify).
+    Contributed by: @your-github-handle"""
+    ctx["detected_type"] = ctx.get("detected_type") or "Philips Hue Light"
+    ctx["intel"].append("SIGNIFY / HUE")
+```
+
+Prefer a selector backed by an allocation (a company ID, or a 16-bit UUID from
+the Bluetooth SIG member list) over a name, since names can be changed by the
+owner. Selectors can be combined, e.g.
+`@passive_decoder(company_id="3300", service_uuid="FEBE")`.
+
+To get the raw payload bytes for a company, use `mfg_payload(ctx, "0499")`: it
+returns the payload as upper-case hex without the company ID, or an empty
+string. `service_uuids(ctx)` returns every 16-bit service UUID seen in the
+advertisement as a set of upper-case hex strings. Your function receives one
+`ctx` dict and mutates it in place:
 
 | Read from `ctx` | Meaning |
 | :--- | :--- |
@@ -71,6 +97,7 @@ function receives one `ctx` dict and mutates it in place:
 | `name` | best advertised name (may be empty) |
 | `svc_data_hex` | service-data hex |
 | `uuid_names` | decoded service UUID names |
+| `service_uuids` | raw advertised service UUIDs, when available (use `service_uuids(ctx)` for a normalised set) |
 | `service_count` | number of advertised services |
 
 | Write to `ctx` | Effect |
@@ -169,8 +196,9 @@ Always read and test the result before opening a PR.
 > You are an expert Python developer and BLE reverse engineer working on the
 > `SignalTactics` repository. New device support is added as drop-in passive
 > decoders in the COMMUNITY DECODERS section at the bottom of
-> `decoders/passive.py` using the `@passive_decoder(company_id=...)`
-> decorator; each decoder receives a `ctx` dict and mutates `ctx["detected_type"]`,
+> `decoders/passive.py` using the `@passive_decoder` decorator, selected by
+> `company_id=`, `service_uuid=` (16-bit SIG-allocated UUID) and/or
+> `name_match=` (regex on the advertised name); each decoder receives a `ctx` dict and mutates `ctx["detected_type"]`,
 > `ctx["icon"]`, `ctx["ble_class"]` and appends to `ctx["intel"]`. A decoded state
 > (on/off, standby, worn/removed) is appended as exactly one tag prefixed
 > `POWER:`, `STATUS:` or `MGMT:`, and only for byte values that are confirmed. Manufacturer

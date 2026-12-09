@@ -222,7 +222,7 @@
             <code>dist&lt;2</code> <code>seen&lt;30</code> <code>is:new</code> <code>is:near</code>
             <code>-is:anon</code> <code>mfg:004c</code> <code>is:on</code> <code>type:tv is:standby</code><br>
             Fields: name, mac, vendor, type, intel, mfg, uuid, rssi, dist, seen, tx.<br>
-            Flags (<b>is:</b>): named, decoded, undecoded, anon, new, near, live, stale, target, connected, paired, classic, longrange.<br>State (<b>is:</b>): on, standby, off, alert, stateful (any decoded state).<br>
+            Flags (<b>is:</b>): named, decoded, undecoded, namedonly, unknown, anon, new, near, live, stale, target, connected, paired, classic, longrange.<br>State (<b>is:</b>): on, standby, off, alert, stateful (any decoded state).<br>
             Prefix <b>-</b> to exclude, use <b>|</b> for "or", quotes for phrases.
         </div>
         <div class="chip-row">
@@ -284,12 +284,6 @@
         <button onclick="exportData()" class="export">💾 EXPORT JSON STATE</button>
         <input type="file" id="file-upload" accept=".json,.jsonl" style="display: none;">
         <button onclick="document.getElementById('file-upload').click()" class="export" style="margin-top: 10px;">📂 LOAD / REPLAY CAPTURE</button>
-        <select id="replay-speed" class="cfg-select" style="margin-top: 8px; width: 100%;" title="Playback speed when loading a .jsonl capture">
-            <option value="0">Replay speed: Instant (load all)</option>
-            <option value="60">Replay speed: 60x</option>
-            <option value="10">Replay speed: 10x</option>
-            <option value="1">Replay speed: 1x (real-time)</option>
-        </select>
         <div style="margin-top:14px; font-size:0.68rem; color:var(--sub); line-height:1.5; border-top:1px solid var(--border); padding-top:12px;">
             SignalTactics · © 2026 Kjetil Teigen Hansen (TeigenRF)<br>Licensed under AGPL-3.0
         </div>
@@ -442,6 +436,7 @@
         const CATEGORIES = [
             { id: 'tracker',   label: 'Trackers & Find My',   color: '#ffd33d' },
             { id: 'medical',   label: 'Medical',              color: '#ff4d4d' },
+            { id: 'vehicle',   label: 'Vehicles',             color: '#db6d28' },
             { id: 'tv',        label: 'TVs & set-top boxes',  color: '#f778ba' },
             { id: 'wearable',  label: 'Watches & wearables',  color: '#39d0d8' },
             { id: 'audio',     label: 'Audio',                color: '#f0883e' },
@@ -467,6 +462,7 @@
         const RULES = [
             ['tracker',   /airtag|find ?my|tile tracker|chipolo|smarttag|tracker|tractive/],
             ['medical',   /medical|\bcgm\b|glucose|cpap|ventilator|insulin|infusion|hearing aid|pulse ?ox/],
+            ['vehicle',   /\bcar \(|digital key|vehicle|teltonika|\bobd/],
             ['tv',        /\btv\b|smart ?tv|webos|set-top|\bstb\b|bravia|smartthings|vantiva|altibox|chromecast|power: (on|standby|deep)|art mode/],
             ['wearable',  /watch|garmin|amazfit|mi band|polar|suunto|withings|fitbit|wearable|wrist/],
             ['audio',     /airpods|audio|headset|headphone|speaker|sonos|bose|jbl|harman|beats|marshall|zound|jabra|soundcore|earbud|\bbuds\b|\becho\b|\bwh-|\bwf-/],
@@ -474,8 +470,8 @@
             ['phone',     /iphone|ipad|galaxy|pixel|phone/],
             ['computer',  /macbook|imac|mac mini|apple mac|windows|laptop|desktop|workstation|computer|surface/],
             ['sensor',    /ruuvi|xiaomi|esp32|espressif|nordic|flipper|beacon|sensor|thermo|hamina/],
-            ['infra',     /aruba|access point|mesh node/],
-            ['home',      /printer|epson|appliance|nespresso|vertuo|coffee|fridge|washer|dishwasher|vacuum|tuya|smart home|thermostat|\blamp\b|\bbulb\b/],
+            ['infra',     /aruba|access point|mesh node|ev charger|zaptec|charging station/],
+            ['home',      /printer|epson|appliance|nespresso|vertuo|coffee|fridge|washer|dishwasher|vacuum|tuya|aqara|smart home|thermostat|\bhue\b|lighting|\blamp\b|\bbulb\b/],
             ['apple',     /apple/],
             ['google',    /google|android|\bnest\b/],
             ['samsung',   /samsung/],
@@ -573,12 +569,18 @@
 
         // No decoder identified the device: no type and no Bluetooth device class.
         function isUndecoded(dv) { return !dv.dtype && !dv.ble_class; }
+        // The device advertises a real name of its own (not a placeholder label).
+        function hasRealName(dv) { const n = dv.name || ''; return !!dv.named && n !== '' && n !== 'Unknown Device' && !n.startsWith('['); }
+        function isNamedOnly(dv) { return isUndecoded(dv) && hasRealName(dv); }
+        function isUnknown(dv) { return isUndecoded(dv) && !hasRealName(dv); }
 
         function isFlag(dv, flag, nowS) {
             switch (flag) {
                 case 'named': return !!dv.named;
                 case 'undecoded': return isUndecoded(dv);
                 case 'decoded': return !isUndecoded(dv);
+                case 'namedonly': case 'nameonly': return isNamedOnly(dv);
+                case 'unknown': return isUnknown(dv);
                 case 'anon': case 'anonymous': return isAnon(dv);
                 case 'new': return dv.firstSeen ? (nowS - dv.firstSeen) < 60 : false;
                 case 'near': case 'close': return dv.distance <= alertThreshold;
@@ -779,12 +781,13 @@
             const rp = replayState;
             const total = globalData.length;
             const notDec = rp ? globalData.filter(isUndecoded).length : 0;
+            const namedOnly = rp ? globalData.filter(isNamedOnly).length : 0;
             const pct = total ? Math.round((total - notDec) * 100 / total) : 0;
             const tiles = rp ? [
                 ['Devices in replay', total],
                 ['Decoded', `${total - notDec} (${pct}%)`, 'is:decoded'],
-                ['Not decoded', notDec, 'is:undecoded'],
-                ['Named', globalData.filter(d => d.named).length, 'is:named'],
+                ['Named only', namedOnly, 'is:namedonly'],
+                ['Unknown', notDec - namedOnly, 'is:unknown'],
                 ['Anonymous', globalData.filter(d => getCategory(d) === 'anon').length, 'type:anon'],
                 ['Capture length', fmtSpan(rp.end - rp.start)],
                 ['Snapshots', `${rp.index} / ${rp.total}`]
@@ -858,7 +861,7 @@
             const file = e.target.files[0];
             if (!file) return;
             const text = await file.text();
-            const speed = parseFloat(document.getElementById('replay-speed').value || "0");
+            const speed = 0;   // open at Instant; the replay bar controls playback
 
             document.getElementById('sys-status').innerText = "LOADING REPLAY...";
 
@@ -888,7 +891,7 @@
             // The locked target always stays visible, whatever the filters say.
             const keep = dv => dv.mac === currentTarget;
             if (hideAnon) devs = devs.filter(dv => keep(dv) || !isAnon(dv));
-            if (hideStale) devs = devs.filter(dv => keep(dv) || (nowS - dv.lastSeen) <= 60);
+            if (hideStale && !replayState) devs = devs.filter(dv => keep(dv) || (nowS - dv.lastSeen) <= 60);
             if (parsedQuery.length) {
                 devs = devs.filter(dv => {
                     if (keep(dv)) return true;
@@ -1002,7 +1005,7 @@
             let cls = 'dev-row';
             if (isT) cls += ' row-targeted';
             if (isAlert && !isT) cls += ' row-alert';
-            if (age > 120 && !isT) cls += ' row-dead';
+            if (age > 120 && !isT && !replayState) cls += ' row-dead';
             const cat = CAT_BY_ID[getCategory(dv)] || CAT_BY_ID.known;
             const icon = iconMap[dv.icon] || '';
             const isNew = dv.firstSeen && (nowS - dv.firstSeen) < 60;
@@ -1028,14 +1031,14 @@
                     <td class="type-cell" title="${e(cat.label)}"><span class="cat-dot" style="background:${cat.color};"></span>${e(dv.dtype || cat.label)}</td>
                     <td class="state-cell">${stateB || '<span class="dev-sub">-</span>'}</td>
                     ${sigCell}${distCell}
-                    <td class="dev-sub">${relTime(age)}</td>
-                    <td class="dev-sub">${dv.firstSeen ? relTime(nowS - dv.firstSeen) : '-'}</td>
+                    <td class="dev-sub">${replayState ? fmtClock(dv.capSeen || dv.lastSeen) : relTime(age)}</td>
+                    <td class="dev-sub">${dv.firstSeen ? (replayState ? fmtClock(dv.firstSeen) : relTime(nowS - dv.firstSeen)) : '-'}</td>
                 </tr>`;
             }
             const dtype = dv.dtype && !String(dv.name).toLowerCase().includes(dv.dtype.toLowerCase()) ? ' &middot; ' + e(dv.dtype) : '';
             return `<tr class="${cls}" data-mac="${e(dv.mac)}">
                 <td>${nameLine}
-                    <div class="dev-sub">${e(vendorKey(dv))}${dtype} &middot; <span class="mono">${e(dv.mac)}</span> &middot; ${relTime(age)}</div>
+                    <div class="dev-sub">${e(vendorKey(dv))}${dtype} &middot; <span class="mono">${e(dv.mac)}</span> &middot; ${replayState ? 'heard ' + fmtClock(dv.capSeen || dv.lastSeen) : relTime(age)}</div>
                     ${intel ? `<div>${intel}</div>` : ''}
                     ${details}
                 </td>${sigCell}${distCell}
@@ -1271,6 +1274,8 @@
             document.getElementById('replay-controls').style.display = on ? '' : 'none';
             document.getElementById('cfg-title-live').style.display = on ? 'none' : '';
             document.getElementById('cfg-title-replay').style.display = on ? '' : 'none';
+            document.getElementById('toggle-radar').style.display = on ? 'none' : '';   // radar is a live tool
+            document.getElementById('chip-stale').style.display = on ? 'none' : '';
             if (on && !was) {                       // entering replay: radar off, wide list
                 replayWideSaved = wideMode;
                 if (!wideMode) { wideMode = true; setLayoutChrome(); }

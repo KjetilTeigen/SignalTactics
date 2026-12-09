@@ -977,6 +977,7 @@ def device_payload(mac, dev):
         "alias": g("alias", ""), "ble_class": g("ble_class", ""), "legacy": g("legacy", False),
         "blocked": g("blocked", False), "svc_resolved": g("svc_resolved", False),
         "uuid_names": g("uuid_names", ""), "intel": g("intel", []), "gatt_data": g("gatt_data", []),
+        "capSeen": g("_cap_t"),   # replay only: when the capture last heard the device
     }
 
 

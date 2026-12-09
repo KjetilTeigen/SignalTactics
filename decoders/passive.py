@@ -11,6 +11,7 @@ Active decoding (what you read after connecting over GATT) lives in BT_GATT.py.
 signaltactics.py handles the radio and the UI; this module turns a raw
 advertisement into an identity and a state: type, icon, class and tags.
 """
+import re
 import time
 
 from st_config import MFG_DICT, COMMON_UUIDS, APPEARANCE_DICT
@@ -18,7 +19,7 @@ from st_vendor import get_vendor
 from st_utils import parse_cod, parse_uuids
 from st_classic import classic_type
 from . import registry as decoder_registry
-from .registry import passive_decoder, mfg_payload
+from .registry import passive_decoder, mfg_payload, service_uuids
 
 # Per-address memory the decoders need between packets (e.g. when a Samsung TV
 # last showed "screen on"). Kept here, never in the scanner's device table:
@@ -566,7 +567,8 @@ def decode(device, adv, addr, shared_devices):
         _ctx = {
             "addr": addr, "name": best_name, "vendor": vendor_name,
             "mfg_hex": mfg_hex, "svc_data_hex": svc_data_hex,
-            "uuid_names": uuid_names, "service_count": services_count,
+            "uuid_names": uuid_names, "service_uuids": combined_uuids,
+            "service_count": services_count,
             "ble_class": ble_class, "icon": icon,
             "detected_type": detected_type, "intel": intel_tags,
         }
@@ -799,19 +801,19 @@ def samsung_appliance(ctx):
 
 # --- Bose audio -------------------------------------------------------------
 
-@passive_decoder(company_id="3300", name="Bose Audio")
+@passive_decoder(company_id="3300", service_uuid="FEBE", name="Bose Audio")
 def bose_audio(ctx):
-    """Bose audio gear (e.g. AE2 SoundLink) advertising a Bose service UUID.
+    """Bose audio gear (e.g. AE2 SoundLink, QuietComfort, SoundLink Flex).
 
-    Company ID 0x3300 seen here is outside the assigned SIG range, so do not
-    trust the ID alone: claim only when a Bose service UUID or the name
-    confirms it.
+    Matched on the Bose service UUID 0xFEBE (allocated to Bose Corporation).
+    Company ID 0x3300 also seen on Bose gear is outside the assigned SIG range,
+    so it is not trusted alone: claim only when the Bose service UUID or the
+    name confirms it.
 
     Contributed by: @KjetilTeigen (TeigenRF)
     """
-    uuid = (ctx.get("uuid_names") or "").upper()
     name = (ctx.get("name") or "").upper()
-    if "BOSE" not in uuid and "BOSE" not in name:
+    if "FEBE" not in service_uuids(ctx) and "BOSE" not in name:
         return  # unverified 0x3300 advertiser
     ctx["detected_type"] = ctx.get("detected_type") or "Bose Audio"
     ctx["icon"] = ctx.get("icon") or "audio-headphones"
@@ -841,19 +843,19 @@ def tuya_smart(ctx):
 
 # --- HP printers (company 0x0065) -------------------------------------------
 
-@passive_decoder(company_id="0065", name="HP Printer")
+@passive_decoder(company_id="0065", service_uuid="FE78", name="HP Printer")
 def hp_printer(ctx):
     """HP printers and other Hewlett-Packard BLE devices (company 0x0065).
 
     0x0065 is HP's assigned SIG company ID, so the vendor is certain. HP
     printers also advertise the 0xFE78 service UUID; when that is present the
     device is labelled a printer, otherwise a generic HP device. Many of these
-    show up as "Unknown Device" carrying only 0xFE78, which this resolves.
+    show up as "Unknown Device" carrying only 0xFE78 (allocated to
+    Hewlett-Packard Company), which this resolves even without the company ID.
 
     Contributed by: @KjetilTeigen (TeigenRF)
     """
-    uuid = (ctx.get("uuid_names") or "").upper()
-    if "FE78" in uuid:
+    if "FE78" in service_uuids(ctx):
         ctx["detected_type"] = ctx.get("detected_type") or "HP Printer"
         ctx["ble_class"] = ctx.get("ble_class") or "Printer"
     else:
@@ -902,6 +904,136 @@ def nespresso_vertuo(ctx):
     ctx["detected_type"] = ctx.get("detected_type") or "Nespresso Vertuo"
     ctx["ble_class"] = ctx.get("ble_class") or "Appliance"
     ctx["intel"].append("NESPRESSO VERTUO")
+
+# --- Vehicles: CCC Digital Key ----------------------------------------------
+
+@passive_decoder(service_uuid="FFF5", name_match=r"^CCC\d", name="Car Digital Key (CCC)")
+def car_digital_key(ctx):
+    """Vehicles advertising the Car Connectivity Consortium Digital Key service.
+
+    0xFFF5 is the 16-bit UUID allocated to the Car Connectivity Consortium
+    (SDO services). Some vehicles also advertise the CCC release as their name
+    ("CCC3"). The payload is key material, so only the device class is decoded.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    ctx["detected_type"] = ctx.get("detected_type") or "Car (Digital Key)"
+    ctx["ble_class"] = ctx.get("ble_class") or "Vehicle"
+    ctx["intel"].append("CCC DIGITAL KEY")
+
+
+# --- Vehicles that advertise their make in the name -------------------------
+
+_CAR_NAMES = (
+    (re.compile(r"^BYD BLE", re.I), "BYD"),
+    (re.compile(r"^ZEEKR\d", re.I), "Zeekr"),
+    (re.compile(r"^NIO BLE KEY", re.I), "NIO"),
+    (re.compile(r"^VOLVO\d", re.I), "Volvo"),
+)
+
+
+@passive_decoder(name_match=r"^(BYD BLE|ZEEKR\d|NIO BLE KEY|VOLVO\d)", name="Car (by name)")
+def car_by_name(ctx):
+    """Cars and car keys that advertise the make in their name, e.g. "BYD BLE3",
+    "Zeekr851", "NIO BLE Key 7C" or "VOLVO330". Their company IDs change from
+    car to car, so the name is the stable signal.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = ctx.get("name") or ""
+    for rx, make in _CAR_NAMES:
+        if rx.search(name):
+            ctx["detected_type"] = ctx.get("detected_type") or f"Car ({make})"
+            ctx["ble_class"] = ctx.get("ble_class") or "Vehicle"
+            ctx["intel"].append(f"CAR: {make.upper()}")
+            return
+
+
+# --- Teltonika vehicle GPS trackers -----------------------------------------
+
+@passive_decoder(name_match=r"^FM[A-Z]\d{3}_\d+", name="Teltonika GPS")
+def teltonika_gps(ctx):
+    """Teltonika FM-series vehicle GPS trackers, which advertise as
+    <model>_<serial>, e.g. "FMC880_9377133_LE".
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    m = re.match(r"^(FM[A-Z]\d{3})", ctx.get("name") or "", re.I)
+    model = m.group(1).upper() if m else "FM"
+    ctx["detected_type"] = ctx.get("detected_type") or f"Teltonika {model} Vehicle GPS"
+    ctx["ble_class"] = ctx.get("ble_class") or "Vehicle"
+    ctx["intel"].append(f"TELTONIKA {model}")
+
+
+# --- Zaptec EV chargers -----------------------------------------------------
+
+_ZAPTEC_LINES = {"ZCS": "Pro", "ZPR": "Pro", "ZCH": "Pro", "ZPG": "Pro",
+                 "ZAP": "Go", "ZGB": "Go", "ZAG": "Go", "GPN": "Go2", "GPG": "Go2"}
+
+
+@passive_decoder(name_match=r"^(ZCS|ZPR|ZCH|ZPG|ZAP|ZGB|ZAG|GPN|GPG)\d{6}\b", name="Zaptec Charger")
+def zaptec_charger(ctx):
+    """Zaptec EV chargers, which advertise their 9-character serial number.
+
+    The first three characters identify the product line, as documented by
+    Zaptec: ZCS, ZPR, ZCH, ZPG (Pro); ZAP, ZGB, ZAG (Go); GPN, GPG (Go2). Text
+    after the serial is the station label set at installation, often a
+    parking space.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = (ctx.get("name") or "").strip()
+    line = _ZAPTEC_LINES.get(name[:3].upper())
+    label = f"Zaptec {line} EV Charger" if line else "Zaptec EV Charger"
+    ctx["detected_type"] = ctx.get("detected_type") or label
+    ctx["ble_class"] = ctx.get("ble_class") or "EV Charger"
+    station = name[9:].strip()
+    if station:
+        ctx["intel"].append(f"STATION: {station}")
+
+
+# --- Philips Hue (Signify) --------------------------------------------------
+
+@passive_decoder(service_uuid="FE0F", name="Philips Hue")
+def philips_hue(ctx):
+    """Philips Hue lights. 0xFE0F is allocated to Signify Netherlands B.V.
+    (formerly Philips Lighting B.V.) and carries the Hue configuration service.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    ctx["detected_type"] = ctx.get("detected_type") or "Philips Hue Light"
+    ctx["ble_class"] = ctx.get("ble_class") or "Lighting"
+    ctx["intel"].append("SIGNIFY / HUE")
+
+
+# --- Jabra (GN Netcom) ------------------------------------------------------
+
+@passive_decoder(service_uuid="FEFF", name="Jabra (GN Netcom)")
+def jabra_headset(ctx):
+    """Jabra headsets and speakerphones. 0xFEFF is allocated to GN Netcom,
+    Jabra's parent company.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    ctx["detected_type"] = ctx.get("detected_type") or "Jabra Headset"
+    ctx["icon"] = ctx.get("icon") or "audio-headset"
+    ctx["ble_class"] = ctx.get("ble_class") or "Audio"
+    ctx["intel"].append("GN NETCOM / JABRA")
+
+
+# --- Aqara (Lumi United) ----------------------------------------------------
+
+@passive_decoder(service_uuid="FCB9", name="Aqara (Lumi)")
+def aqara_device(ctx):
+    """Aqara smart-home devices (locks, sensors, hubs). 0xFCB9 is allocated to
+    Lumi United Technology Co., Ltd, the maker of Aqara.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    ctx["detected_type"] = ctx.get("detected_type") or "Aqara Smart Home"
+    ctx["ble_class"] = ctx.get("ble_class") or "Smart Home"
+    ctx["intel"].append("LUMI / AQARA")
+
 
 # --- Quick brand decoders (company ID -> label) ---
 
