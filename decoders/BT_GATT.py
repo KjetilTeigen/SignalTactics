@@ -39,9 +39,25 @@ def decode_env_humidity(data: bytes) -> str:
     hum = struct.unpack("<H", data[:2])[0] * 0.01
     return f"{hum:.2f}%"
 
+def decode_ppcp(data: bytes) -> str:
+    """Decodes Peripheral Preferred Connection Parameters (0x2A04): four
+    uint16 LE: min/max connection interval (1.25 ms units), peripheral
+    latency (events), supervision timeout (10 ms units). 0xFFFF = no preference."""
+    if len(data) < 8:
+        return f"RAW: {data.hex().upper()}"
+    lo, hi, lat, to = struct.unpack("<HHHH", data[:8])
+    iv = lambda v: "any" if v == 0xFFFF else f"{v * 1.25:g} ms"
+    tos = "any" if to == 0xFFFF else f"{to * 10} ms"
+    return f"interval {iv(lo)}-{iv(hi)}, latency {lat}, timeout {tos}"
+
+
 SIG_DECODERS = {
     "00002a00": ("Device Name", "utf8"),
     "00002a01": ("Appearance", "hex"),
+    "00002a04": ("Preferred Conn Params", "custom", decode_ppcp),
+    "00002aa6": ("Central Address Resolution", "uint8", ""),
+    "00002b29": ("Client Supported Features", "hex"),
+    "00002b2a": ("Database Hash", "hex"),
     "00002a19": ("Battery Level", "uint8", ""),
     "00002a23": ("System ID", "hex"),
     "00002a24": ("Model Number", "utf8"),
@@ -74,6 +90,10 @@ SAFE_READ_UUIDS = {
     "00002a28",  # Software Revision
     "00002a29",  # Manufacturer Name
     "00002a50",  # PnP ID
+    "00002a04",  # Peripheral Preferred Connection Parameters (GAP)
+    "00002aa6",  # Central Address Resolution (GAP)
+    "00002b29",  # Client Supported Features (GATT)
+    "00002b2a",  # Database Hash (GATT)
 }
 SIG_BASE_SUFFIX = "-0000-1000-8000-00805f9b34fb"
 
@@ -82,6 +102,27 @@ def is_safe_read(uuid):
     """True for a standard, public SIG characteristic (see SAFE_READ_UUIDS)."""
     u = str(uuid).lower()
     return u.endswith(SIG_BASE_SUFFIX) and u.split("-")[0].zfill(8) in SAFE_READ_UUIDS
+
+
+# Names for vendor GATT services and characteristics, shown in the Deep
+# Interrogate map. Labels only: these characteristics are never read.
+VENDOR_GATT_NAMES = {
+    # Plejd lighting mesh. Characteristic roles as used by the open-source
+    # Home Assistant Plejd integration (pyplejd const.py).
+    "31ba0001-6085-4726-be45-040c957391b5": "Plejd mesh service",
+    "31ba0003-6085-4726-be45-040c957391b5": "Plejd light level",
+    "31ba0004-6085-4726-be45-040c957391b5": "Plejd data",
+    "31ba0005-6085-4726-be45-040c957391b5": "Plejd last data",
+    "31ba0009-6085-4726-be45-040c957391b5": "Plejd auth",
+    "31ba000a-6085-4726-be45-040c957391b5": "Plejd ping",
+    # Hamina Clip Wi-Fi survey device (advertised service UUID).
+    "a4bcfea8-e582-47ec-a8a8-90a3683f0d49": "Hamina Clip service",
+}
+
+
+def gatt_name(uuid):
+    """Known vendor name for a GATT service/characteristic UUID, else ''."""
+    return VENDOR_GATT_NAMES.get(str(uuid).lower(), "")
 
 
 DANGER_SERVICES = [
@@ -120,7 +161,9 @@ def decode_gatt_characteristic(uuid: str, raw_bytes: bytes) -> dict:
                 return {"label": name, "formatted": f"{name}: {val}{suffix}{icon_str}", "promote_to_intel": promote}
             elif dtype == "custom":
                 val_str = extra(raw_bytes)
-                return {"label": name, "formatted": f"{name}: {val_str}", "promote_to_intel": True}
+                # Sensor readings become tags; link parameters stay in the GATT map only.
+                return {"label": name, "formatted": f"{name}: {val_str}",
+                        "promote_to_intel": name != "Preferred Conn Params"}
             elif dtype == "hex":
                 return {"label": name, "formatted": f"{name}: {raw_bytes.hex().upper()}", "promote_to_intel": False}
         except Exception:

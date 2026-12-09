@@ -17,8 +17,10 @@ from bleak import BleakScanner, BleakClient
 from bleak.exc import BleakError
 
 try:
-    from decoders.BT_GATT import is_safe_read, decode_gatt_characteristic, DANGER_SERVICES
+    from decoders.BT_GATT import is_safe_read, decode_gatt_characteristic, DANGER_SERVICES, gatt_name
 except ImportError:
+    def gatt_name(uuid):
+        return ""
     DANGER_SERVICES = ["00001812"]
     def is_safe_read(uuid):
         return False    # without the decoder table, read nothing (no pairing prompts)
@@ -762,16 +764,25 @@ async def _interrogate_logic(mac):
                 if short_svc in DANGER_SERVICES:
                     gatt_log.append(f"[{short_svc}] skipped (HID service)")
                     continue
-                gatt_log.append(f"[{short_svc}] {service.description or 'service'}")
+                desc = gatt_name(service.uuid) or service.description or "service"
+                if desc.lower() in ("unknown", "vendor specific", "service"):
+                    member = COMMON_UUIDS.get(short_svc[4:].upper()) if short_svc.startswith("0000") else None
+                    desc = f"{member} (member UUID)" if member else desc
+                gatt_log.append(f"[{short_svc}] {desc}")
                 for char in service.characteristics:
                     short_chr = char.uuid.split('-')[0].zfill(8).lower()
                     props = ",".join(char.properties)
+                    known = gatt_name(char.uuid)
+                    label = f"{short_chr} {known} ({props})" if known else f"{short_chr} ({props})"
                     if "read" not in char.properties:
-                        gatt_log.append(f"  {short_chr} ({props})")
+                        gatt_log.append(f"  {label}")
                         continue
                     if not is_safe_read(char.uuid):
                         n_skipped += 1
-                        gatt_log.append(f"  {short_chr} ({props}) not read: vendor characteristic, reading could ask to pair")
+                        why = ("standard characteristic not on the safe-read list"
+                               if char.uuid.lower().endswith("-0000-1000-8000-00805f9b34fb")
+                               else "vendor characteristic")
+                        gatt_log.append(f"  {label} not read: {why}, reading could ask to pair")
                         continue
                     try:
                         await asyncio.sleep(0.05)
