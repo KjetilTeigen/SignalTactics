@@ -122,6 +122,11 @@ def log_event(mac, name, kind, text):
 # ==========================================
 
 def master_telemetry_callback(device, adv):
+    # While a capture is being replayed, ignore the live radio entirely so
+    # replayed devices are not overwritten by live packets that keep arriving
+    # as the scanners wind down. Replay writes SHARED_DEVICES directly.
+    if APP_CONFIG.get("engine_mode") == "REPLAY":
+        return
     # 1. Capture basic telemetry
     addr = device.address
     rec = ACTIVE_RECORDING
@@ -895,7 +900,10 @@ async def handle_config_post(request):
                 APP_CONFIG['adapters'] = new_adapters
                 restart_needed = True
                 
-        # [ ... keep your REPLAY cleanup logic here ... ]
+        # Restarting live scanners means leaving any replay: stop the replay
+        # task so it stops writing into the device table.
+        if restart_needed and replay_task:
+            replay_task.cancel()
 
         if restart_needed:
             SYSTEM_STATUS = f"Restarting array as [{APP_CONFIG['engine_mode']}]..."
@@ -1155,8 +1163,11 @@ async def handle_import(request):
         filename = payload.get("filename", "")
         data_text = payload.get("data", "")
         
-        # Kill live scanners
+        # Kill live scanners and wait for them to actually stop, so no live
+        # packet lands in the table after we clear it for replay.
         for t in active_scanner_tasks: t.cancel()
+        if active_scanner_tasks:
+            await asyncio.gather(*active_scanner_tasks, return_exceptions=True)
         active_scanner_tasks.clear()
         if replay_task: replay_task.cancel()
         
