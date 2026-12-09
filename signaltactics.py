@@ -96,6 +96,25 @@ def check_watchlist(addr, dev):
             return
 
 
+# Apple Nearby Info only sets the mobile-data flag while Wi-Fi is on, and
+# Wi-Fi-only devices never set it. So "MOBILE DATA: OFF" is only shown for an
+# address that has been seen with mobile data on, while its Wi-Fi is on.
+CELL_SEEN = set()
+MAX_CELL_SEEN = 20000
+
+def apply_mobile_data(addr, tags):
+    """Add MOBILE DATA: OFF in place when it can be told apart from 'no modem'."""
+    if "MOBILE DATA: ON" in tags:
+        if len(CELL_SEEN) > MAX_CELL_SEEN:
+            CELL_SEEN.clear()
+        CELL_SEEN.add(addr)
+    elif addr in CELL_SEEN and "WI-FI: ON" in tags and "MOBILE DATA: OFF" not in tags:
+        tags.append("MOBILE DATA: OFF")
+    return tags
+
+def mobile_state_of(tags):
+    return next((t for t in tags if t.startswith("MOBILE DATA: ")), "")
+
 def state_tag_of(tags):
     """Pick the single state tag from a device's decoded tags, deterministically."""
     found = [t for t in tags if t.upper().startswith(STATE_PREFIXES)
@@ -253,7 +272,7 @@ def master_telemetry_callback(device, adv):
         # Keep only what Deep Interrogate added (GATT reads); every other tag is
         # replaced by this packet's, so an old state never lingers next to the new one.
         saved_gatt_intel = [tag for tag in dev.get("intel", []) if tag.startswith(KEEP_TAG_PREFIXES)]
-        dev["intel"] = list(set(intel_tags + saved_gatt_intel))
+        dev["intel"] = apply_mobile_data(addr, list(set(intel_tags + saved_gatt_intel)))
     
     dev["velocity"] = round(smooth_rssi - old_rssi, 2)
     dev["rssi"] = round(smooth_rssi, 1)
@@ -271,6 +290,13 @@ def master_telemetry_callback(device, adv):
         if _prev_state and _prev_state != _state_tag:
             log_event(addr, _dname, "state", f"{_dname}: {short_state(_prev_state)} -> {short_state(_state_tag)}")
         dev["_state_tag"] = _state_tag
+    # Mobile data is a second, independent state next to Wi-Fi.
+    _cell = mobile_state_of(dev.get("intel", []))
+    if _cell:
+        _prev_cell = dev.get("_cell_state", "")
+        if _prev_cell and _prev_cell != _cell:
+            log_event(addr, _dname, "state", f"{_dname}: {_prev_cell} -> {_cell}")
+        dev["_cell_state"] = _cell
 
     _near = dev.get("distance", 9999) <= APP_CONFIG.get("alert_threshold", 0.1)
     if _near and not dev.get("_near", False):
@@ -1229,7 +1255,7 @@ def _redecode_record(rec):
     rec["icon"] = ctx.get("icon") or rec.get("icon", "")
     rec["ble_class"] = ctx.get("ble_class") or rec.get("ble_class", "")
     seen = set()
-    rec["intel"] = [t for t in ctx.get("intel", []) if not (t in seen or seen.add(t))]
+    rec["intel"] = apply_mobile_data(rec.get("mac"), [t for t in ctx.get("intel", []) if not (t in seen or seen.add(t))])
     # Name the vendor from the Bluetooth company ID when the address gave none.
     vendor = (rec.get("vendor") or "").lower()
     if not vendor or any(w in vendor for w in _ANON_VENDOR_WORDS):
@@ -1323,6 +1349,7 @@ async def _replay_seek(r, fraction):
     target = r["start"] + fraction * (r["end"] - r["start"])
     await _stop_replay_task()
     SHARED_DEVICES.clear()
+    CELL_SEEN.clear()
     REPLAY_SESSION += 1
     r["index"] = 0
     r["done"] = False
@@ -1349,6 +1376,7 @@ async def _end_replay(restart=True):
     REPLAY = None
     REPLAY_SESSION += 1
     SHARED_DEVICES.clear()
+    CELL_SEEN.clear()
     if restart:
         APP_CONFIG["engine_mode"] = pre if pre in ("LIVE", "GHOST") else "LIVE"
         await start_scanners()
@@ -1417,6 +1445,7 @@ async def handle_import(request):
         APP_CONFIG["engine_mode"] = "REPLAY"
         SYSTEM_STATUS = f"REPLAYING: {filename}"
         SHARED_DEVICES.clear()
+        CELL_SEEN.clear()
         REPLAY_SESSION += 1
         REPLAY = {
             "file": filename, "lines": lines, "n": len(lines), "index": 0,
