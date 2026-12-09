@@ -118,6 +118,7 @@ emit it as one tag with one of these prefixes:
 | `POWER:` | power modes | `POWER: ON`, `POWER: STANDBY (Ready)`, `POWER: DEEP STANDBY` |
 | `STATUS:` | activity, worn, with owner | `STATUS: ON WRIST / UNLOCKED`, `STATUS: OFF FACE / ASLEEP` |
 | `MGMT:` | operational mode of infrastructure | `MGMT: PRODUCTION` |
+| `WI-FI:` | radio on/off reported in the advertisement | `WI-FI: ON`, `WI-FI: OFF / DISCONNECTED` |
 
 A tag with one of these prefixes becomes the device's **state**: it gets its own
 STATE column, it is remembered when a later packet does not carry it, and every
@@ -201,7 +202,7 @@ Always read and test the result before opening a PR.
 > `name_match=` (regex on the advertised name); each decoder receives a `ctx` dict and mutates `ctx["detected_type"]`,
 > `ctx["icon"]`, `ctx["ble_class"]` and appends to `ctx["intel"]`. A decoded state
 > (on/off, standby, worn/removed) is appended as exactly one tag prefixed
-> `POWER:`, `STATUS:` or `MGMT:`, and only for byte values that are confirmed. Manufacturer
+> `POWER:`, `STATUS:`, `MGMT:` or `WI-FI:`, and only for byte values that are confirmed. Manufacturer
 > names live in `MFG_DICT` (`st_config.py`); active GATT characteristics live in
 > `SIG_DECODERS` (`decoders/BT_GATT.py`).
 >

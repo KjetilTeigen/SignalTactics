@@ -59,7 +59,7 @@ MAX_EVENTS = 150
 # Decoded tags that describe what a device is DOING right now (its state),
 # as opposed to what it is. Highest priority first; anything starting with
 # one of STATE_PREFIXES counts, plus the explicit STATE_PHRASES.
-STATE_PREFIXES = ("POWER:", "STATUS:", "MGMT:")
+STATE_PREFIXES = ("POWER:", "STATUS:", "MGMT:", "WI-FI:")
 STATE_PHRASES = ("FINDMY OFFLINE BEACON", "WORN", "REMOVED")
 
 GATT_TAG = "GATT: "   # prefix for tags learned by Deep Interrogate (kept across packets)
@@ -104,7 +104,10 @@ def state_tag_of(tags):
     return sorted(found)[0] if found else ""
 
 def short_state(tag):
-    """'POWER: STANDBY (Ready)' -> 'STANDBY (Ready)'"""
+    """'POWER: STANDBY (Ready)' -> 'STANDBY (Ready)'. A Wi-Fi state keeps its
+    label, so the event reads 'WI-FI: ON -> WI-FI: OFF / DISCONNECTED'."""
+    if tag.upper().startswith("WI-FI:"):
+        return tag
     return tag.split(":", 1)[-1].strip() if ":" in tag else tag
 
 def log_event(mac, name, kind, text):
