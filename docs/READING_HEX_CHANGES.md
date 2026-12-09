@@ -99,7 +99,7 @@ when you just want to watch.
 6. **Observations and hypotheses separately.** "Byte 0 went 04 to 05 when I
    pressed power" is an observation. "Byte 0 is the power state" is a
    hypothesis until step 4 confirms it.
-7. **Decode only confirmed values,** as one `POWER:`, `STATUS:` or `MGMT:` tag
+7. **Decode only confirmed values,** as one `POWER:`, `STATUS:`, `MGMT:` or `WI-FI:` tag
    (see [ADDING_DECODERS.md](ADDING_DECODERS.md#reporting-a-state-the-important-part)),
    so the state never flaps on an unknown value.
 8. **Share safely:** your own device only, last three octets of any address
