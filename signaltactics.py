@@ -1134,18 +1134,22 @@ async def handle_export(request):
 # Add this global variable near the top with active_scanner_tasks = []
 replay_task = None
 
-async def run_replay(lines):
+async def run_replay(lines, speed=1.0):
     global SHARED_DEVICES
     if not lines: return
-    
+
+    # speed is a playback multiplier; speed <= 0 (or falsy) replays instantly
+    # so a 30-40 minute capture does not take 30-40 minutes to watch.
+    instant = not speed or speed <= 0
     start_time = time.time()
     first_log_time = lines[0]["last_seen"]
-    
+
     for entry in lines:
         mac = entry["mac"]
-        # Wait to simulate real-time capture delays
-        target_wait = (entry["last_seen"] - first_log_time) - (time.time() - start_time)
-        if target_wait > 0: await asyncio.sleep(target_wait)
+        if not instant:
+            # Original gap between packets, divided by the speed multiplier.
+            target_wait = (entry["last_seen"] - first_log_time) / speed - (time.time() - start_time)
+            if target_wait > 0: await asyncio.sleep(target_wait)
         
         # Shift timestamps to 'now' so UI doesn't think they are dead
         time_shift = time.time() - entry["last_seen"]
@@ -1162,7 +1166,11 @@ async def handle_import(request):
         payload = await request.json()
         filename = payload.get("filename", "")
         data_text = payload.get("data", "")
-        
+        try:
+            speed = float(payload.get("speed", 1.0))
+        except (TypeError, ValueError):
+            speed = 1.0
+
         # Kill live scanners and wait for them to actually stop, so no live
         # packet lands in the table after we clear it for replay.
         for t in active_scanner_tasks: t.cancel()
@@ -1178,7 +1186,7 @@ async def handle_import(request):
         # Route logic based on file type
         if filename.endswith(".jsonl"):
             lines = [json.loads(line) for line in data_text.strip().split('\n') if line]
-            replay_task = asyncio.create_task(run_replay(lines))
+            replay_task = asyncio.create_task(run_replay(lines, speed=speed))
         else:
             # An exported radar state: bring it back as a snapshot. Shift its
             # timestamps to now so the 5-minute purge does not drop it at once.

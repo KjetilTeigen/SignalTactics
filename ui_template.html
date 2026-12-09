@@ -256,6 +256,12 @@
         <button onclick="exportData()" class="export">💾 EXPORT JSON STATE</button>
         <input type="file" id="file-upload" accept=".json,.jsonl" style="display: none;">
         <button onclick="document.getElementById('file-upload').click()" class="export" style="margin-top: 10px;">📂 LOAD / REPLAY CAPTURE</button>
+        <select id="replay-speed" class="cfg-select" style="margin-top: 8px; width: 100%;" title="Playback speed when loading a .jsonl capture">
+            <option value="0">Replay speed: Instant (load all)</option>
+            <option value="60">Replay speed: 60x</option>
+            <option value="10">Replay speed: 10x</option>
+            <option value="1">Replay speed: 1x (real-time)</option>
+        </select>
         <div style="margin-top:14px; font-size:0.68rem; color:var(--sub); line-height:1.5; border-top:1px solid var(--border); padding-top:12px;">
             SignalTactics · © 2026 Kjetil Teigen Hansen (TeigenRF)<br>Licensed under AGPL-3.0
         </div>
@@ -801,14 +807,15 @@
             const file = e.target.files[0];
             if (!file) return;
             const text = await file.text();
-            
+            const speed = parseFloat(document.getElementById('replay-speed').value || "0");
+
             document.getElementById('sys-status').innerText = "LOADING REPLAY...";
 
             try {
                 const res = await fetch('/api/import', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ filename: file.name, data: text })
+                    body: JSON.stringify({ filename: file.name, data: text, speed: speed })
                 });
                 if (!res.ok) {
                     let msg = res.status + " " + res.statusText;
