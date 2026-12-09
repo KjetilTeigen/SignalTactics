@@ -929,13 +929,15 @@ _CAR_NAMES = (
     (re.compile(r"^ZEEKR\d", re.I), "Zeekr"),
     (re.compile(r"^NIO BLE KEY", re.I), "NIO"),
     (re.compile(r"^VOLVO\d", re.I), "Volvo"),
+    (re.compile(r"^EX(30|90)$", re.I), "Volvo"),
+    (re.compile(r"^POLESTAR ?\d", re.I), "Polestar"),
 )
 
 
-@passive_decoder(name_match=r"^(BYD BLE|ZEEKR\d|NIO BLE KEY|VOLVO\d)", name="Car (by name)")
+@passive_decoder(name_match=r"^(BYD BLE|ZEEKR\d|NIO BLE KEY|VOLVO\d|EX(30|90)$|POLESTAR ?\d)", name="Car (by name)")
 def car_by_name(ctx):
     """Cars and car keys that advertise the make in their name, e.g. "BYD BLE3",
-    "Zeekr851", "NIO BLE Key 7C" or "VOLVO330". Their company IDs change from
+    "Zeekr851", "NIO BLE Key 7C", "VOLVO330", "EX90" or "Polestar2". Their company IDs change from
     car to car, so the name is the stable signal.
 
     Contributed by: @KjetilTeigen (TeigenRF)
@@ -1023,16 +1025,372 @@ def jabra_headset(ctx):
 
 # --- Aqara (Lumi United) ----------------------------------------------------
 
-@passive_decoder(service_uuid="FCB9", name="Aqara (Lumi)")
+@passive_decoder(company_id="0B27", service_uuid="FCB9", name="Aqara (Lumi)")
 def aqara_device(ctx):
-    """Aqara smart-home devices (locks, sensors, hubs). 0xFCB9 is allocated to
-    Lumi United Technology Co., Ltd, the maker of Aqara.
+    """Aqara smart-home devices (locks, sensors, hubs). Service UUID 0xFCB9 and
+    company ID 0x0B27 are allocated to Lumi United Technology Co., Ltd, the
+    maker of Aqara.
 
     Contributed by: @KjetilTeigen (TeigenRF)
     """
     ctx["detected_type"] = ctx.get("detected_type") or "Aqara Smart Home"
     ctx["ble_class"] = ctx.get("ble_class") or "Smart Home"
     ctx["intel"].append("LUMI / AQARA")
+
+
+# --- Shared helper: service data for one 16-bit UUID --------------------------
+
+def _svc_payload(ctx, uuid16):
+    """Service-data hex (upper case) for one 16-bit UUID, or ''. Accepts keys
+    written as 'FCB2', '0000FCB2' or a full 128-bit base UUID."""
+    want = uuid16.upper()
+    for part in (ctx.get("svc_data_hex") or "").split("|"):
+        key, _, val = part.strip().partition(":")
+        key = key.strip().upper().replace("0X", "")
+        short = key[4:8] if len(key) >= 8 else key[-4:]
+        if short == want:
+            return val.strip().upper()
+    return ""
+
+
+def _tag(ctx, label, ble_class=None, icon=None, intel=None):
+    """Fill detected_type / ble_class / icon only when still empty."""
+    ctx["detected_type"] = ctx.get("detected_type") or label
+    if ble_class:
+        ctx["ble_class"] = ctx.get("ble_class") or ble_class
+    if icon:
+        ctx["icon"] = ctx.get("icon") or icon
+    if intel:
+        ctx["intel"].append(intel)
+
+
+# --- Plejd (smart lighting mesh) --------------------------------------------
+
+@passive_decoder(company_id="0377", name_match=r"^P mesh$", name="Plejd")
+def plejd_mesh(ctx):
+    """Plejd dimmers, relays and LED drivers. Company ID 0x0377 is allocated to
+    Plejd AB; the nodes advertise as "P mesh" while they relay the Plejd
+    lighting mesh, and many sit in the same building.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = (ctx.get("name") or "").strip()
+    if name.upper() != "P MESH" and not mfg_payload(ctx, "0377"):
+        return
+    _tag(ctx, "Plejd Lighting (mesh node)", "Lighting", intel="PLEJD MESH")
+
+
+# --- Easee (EV chargers) ----------------------------------------------------
+
+@passive_decoder(company_id="0C2E", name_match=r"^EHL?\d{6}$", name="Easee Charger")
+def easee_charger(ctx):
+    """Easee EV chargers. Company ID 0x0C2E is allocated to Easee AS, and the
+    chargers use their serial number as Bluetooth name (EH = Easee Home,
+    EHL = Charge Lite).
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = (ctx.get("name") or "").strip().upper()
+    if not mfg_payload(ctx, "0C2E") and not name.startswith("EH"):
+        return
+    label = "Easee Charge Lite EV Charger" if name.startswith("EHL") else "Easee EV Charger"
+    _tag(ctx, label, "EV Charger", intel="EASEE")
+    if re.fullmatch(r"E[A-Z]{1,2}\d{6}", name):
+        ctx["intel"].append(f"SERIAL: {name}")
+
+
+# --- Airthings (air quality monitors) ---------------------------------------
+
+_AIRTHINGS_MODELS = (("2900", "Wave"), ("2920", "Wave Mini"), ("2930", "Wave Plus"),
+                     ("2950", "Wave Radon"), ("321", "Wave Enhance"), ("322", "Wave Enhance"))
+
+
+@passive_decoder(company_id="0334", name="Airthings")
+def airthings_monitor(ctx):
+    """Airthings air quality monitors. Company ID 0x0334 is allocated to
+    Airthings ASA. The first four payload bytes are the device serial number
+    (little endian); its leading digits give the model, as printed on the
+    Airthings product sheets (2900 Wave, 2920 Wave Mini, 2930 Wave Plus,
+    2950 Wave Radon, 321/322 Wave Enhance).
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    p = mfg_payload(ctx, "0334")
+    model = None
+    if len(p) >= 8:
+        try:
+            serial = str(int.from_bytes(bytes.fromhex(p[:8]), "little"))
+        except ValueError:
+            serial = ""
+        model = next((m for pre, m in _AIRTHINGS_MODELS if serial.startswith(pre)), None)
+        if model:
+            ctx["intel"].append(f"SERIAL: {serial}")
+    label = f"Airthings {model} Air Quality Sensor" if model else "Airthings Air Quality Sensor"
+    _tag(ctx, label, "Sensor", intel="AIRTHINGS")
+
+
+# --- Smart locks --------------------------------------------------------------
+
+@passive_decoder(company_id="01D1", service_uuid="FE24", name="August / Yale Lock")
+def august_lock(ctx):
+    """August and Yale smart locks. Company ID 0x01D1 and service UUID 0xFE24
+    are both allocated to August Home Inc.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    _tag(ctx, "August / Yale Smart Lock", "Smart Home", intel="AUGUST HOME")
+
+
+@passive_decoder(company_id="01C8", name="Danalock")
+def danalock(ctx):
+    """Danalock smart locks. Company ID 0x01C8 is allocated to Poly-Control ApS,
+    the company behind Danalock.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    _tag(ctx, "Danalock Smart Lock", "Smart Home", intel="POLY-CONTROL / DANALOCK")
+
+
+# --- Home and building --------------------------------------------------------
+
+@passive_decoder(company_id="0014", name="Mitsubishi Electric")
+def mitsubishi_electric(ctx):
+    """Mitsubishi Electric devices (company ID 0x0014). The heat pump Wi-Fi
+    interfaces for MELCloud advertise as "L/A_MitsubishiAdp" during setup.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = ctx.get("name") or ""
+    if "MITSUBISHIADP" in name.upper().replace(" ", ""):
+        _tag(ctx, "Mitsubishi Electric Heat Pump Wi-Fi Adapter", "Smart Home",
+             intel="MITSUBISHI ELECTRIC / MELCLOUD")
+    else:
+        _tag(ctx, "Mitsubishi Electric Device", intel="MITSUBISHI ELECTRIC")
+
+
+@passive_decoder(company_id="0A73", name="Innohome")
+def innohome(ctx):
+    """Innohome home safety devices (stove guards, alarms). Company ID 0x0A73 is
+    allocated to Innohome Oy.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    _tag(ctx, "Innohome Safety Device", "Smart Home", intel="INNOHOME")
+
+
+@passive_decoder(company_id="06D0", name="VeSync (Etekcity)")
+def vesync_device(ctx):
+    """VeSync appliances from Etekcity Corporation (company ID 0x06D0), sold as
+    Levoit air purifiers and humidifiers and Cosori kitchen appliances. The
+    model is the Bluetooth name, e.g. "CAF-P583S-KEU".
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = (ctx.get("name") or "").strip()
+    label = "Cosori Air Fryer (VeSync)" if name.upper().startswith("CAF-") else "VeSync Appliance (Levoit / Cosori)"
+    _tag(ctx, label, "Appliance", intel="ETEKCITY / VESYNC")
+    if name:
+        ctx["intel"].append(f"MODEL: {name}")
+
+
+@passive_decoder(service_uuid="FE5D", name="Grundfos")
+def grundfos_pump(ctx):
+    """Grundfos circulator pumps. 0xFE5D is allocated to Grundfos A/S.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    _tag(ctx, "Grundfos Pump", "Appliance", intel="GRUNDFOS")
+
+
+@passive_decoder(service_uuid="FD85", name="Husqvarna")
+def husqvarna_device(ctx):
+    """Husqvarna garden equipment such as Automower robot mowers. 0xFD85 is
+    allocated to Husqvarna AB.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    _tag(ctx, "Husqvarna Robot Mower / Garden", "Appliance", intel="HUSQVARNA")
+
+
+_HOME_NAMES = (
+    (re.compile(r"^PAX Calima", re.I), "PAX Calima Bathroom Fan", "PAX"),
+    (re.compile(r"^HeruIQ", re.I), "HERU Ventilation Unit (Ostberg)", "OSTBERG / HERU IQ"),
+    (re.compile(r"^Futurehome Charge", re.I), "Futurehome Charge EV Charger", "FUTUREHOME"),
+    (re.compile(r"^Intellivent SKY", re.I), "Fresh Intellivent SKY Bathroom Fan", "FRESH INTELLIVENT"),
+    (re.compile(r"^Nanoleaf", re.I), "Nanoleaf Smart Light", "NANOLEAF"),
+)
+
+
+@passive_decoder(name_match=r"^(PAX Calima|HeruIQ|Futurehome Charge|Intellivent SKY|Nanoleaf)", name="Home devices (by name)")
+def home_by_name(ctx):
+    """Home equipment that names itself: PAX Calima and Fresh Intellivent SKY
+    bathroom fans, Ostberg HERU ventilation units (controlled by the HERU IQ
+    app over Bluetooth), Futurehome Charge EV chargers and Nanoleaf lights.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = ctx.get("name") or ""
+    for rx, label, tag in _HOME_NAMES:
+        if rx.search(name):
+            cls = ("EV Charger" if "Charger" in label
+                   else "Lighting" if "Light" in label else "Appliance")
+            _tag(ctx, label, cls, intel=tag)
+            return
+
+
+@passive_decoder(name_match=r"^(Govee|GBK|ihoment)_H\w+", name="Govee")
+def govee_device(ctx):
+    """Govee lights and sensors, which advertise as <brand>_<model>_<id>, e.g.
+    "Govee_H6061_1A2B" or "GBK_H6110_6B3A".
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    m = re.match(r"^(?:Govee|GBK|ihoment)_(H\w+?)(?:_|$)", ctx.get("name") or "", re.I)
+    if not m:
+        return
+    _tag(ctx, f"Govee {m.group(1).upper()} Smart Light / Sensor", "Lighting", intel="GOVEE")
+
+
+# --- TV remotes ---------------------------------------------------------------
+
+@passive_decoder(company_id="027F", service_uuid="FE0B", name="ruwido Remote")
+def ruwido_remote(ctx):
+    """Bluetooth TV / set-top-box remotes made by ruwido austria gmbh, which
+    holds company ID 0x027F and service UUID 0xFE0B. Operators ship them with
+    their TV boxes.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    _tag(ctx, "ruwido TV Remote Control", "Remote Control", intel="RUWIDO")
+
+
+# --- Car diagnostics ----------------------------------------------------------
+
+@passive_decoder(name_match=r"^OBDeleven", name="OBDeleven")
+def obdeleven(ctx):
+    """OBDeleven car diagnostic dongles, which plug into the OBD-II port and
+    advertise as "OBDeleven <generation>".
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    _tag(ctx, "OBDeleven OBD-II Diagnostic Dongle", "Vehicle", intel="OBDELEVEN")
+
+
+# --- Gaming and VR ----------------------------------------------------------
+
+@passive_decoder(company_id="0553", name="Nintendo")
+def nintendo_device(ctx):
+    """Nintendo accessories (company ID 0x0553), e.g. "Pokemon GO Plus +".
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = ctx.get("name") or ""
+    label = "Pokemon GO Plus +" if "POKEMON GO" in name.upper() else "Nintendo Device"
+    _tag(ctx, label, intel="NINTENDO")
+
+
+@passive_decoder(service_uuid="FEB8", name_match=r"^Quest\b", name="Meta Quest")
+def meta_quest(ctx):
+    """Meta Quest headsets. 0xFEB8 is allocated to Meta Platforms, Inc.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = (ctx.get("name") or "").strip()
+    label = f"Meta {name}" if name.upper().startswith("QUEST") else "Meta Quest / Meta Device"
+    _tag(ctx, label, "VR", intel="META")
+
+
+# --- Google Nest / Chromecast -----------------------------------------------
+
+@passive_decoder(service_uuid="FEA0", name="Google Nest / Chromecast")
+def google_nest_cast(ctx):
+    """Google Nest speakers and displays and Chromecast devices advertise the
+    Google member UUIDs 0xFEA0 together with 0xFE9F; the name is the room
+    label chosen in the Google Home app.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    uu = service_uuids(ctx)
+    if "FEA0" in uu and "FE9F" in uu:
+        _tag(ctx, "Google Nest / Chromecast", intel="GOOGLE HOME")
+
+
+# --- Android Quick Share (Nearby) -------------------------------------------
+
+@passive_decoder(service_uuid="FEF3", name="Quick Share (Nearby)")
+def quick_share(ctx):
+    """Google Nearby / Quick Share: Android phones, Chromebooks and PCs that
+    are visible for Quick Share advertise the Google member UUID 0xFEF3 with
+    an encrypted Nearby header in the service data.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    _tag(ctx, "Quick Share Device (Android / Nearby)", intel="GOOGLE NEARBY / QUICK SHARE")
+
+
+# --- Location trackers -------------------------------------------------------
+
+_DULT_NETWORKS = {"01": "Apple Find My", "02": "Google Find Hub"}
+
+
+@passive_decoder(service_uuid="FCB2", name="Location tracker (DULT)")
+def dult_tracker(ctx):
+    """Location trackers that follow the IETF "Detecting Unwanted Location
+    Trackers" format: service data 0xFCB2, byte 0 = network ID (0x01 Apple,
+    0x02 Google), byte 1 bit 0 = near-owner (1) or separated from its owner (0).
+    A separated tracker that keeps following you is what phones alert on.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    p = _svc_payload(ctx, "FCB2")
+    net = _DULT_NETWORKS.get(p[:2]) if len(p) >= 2 else None
+    label = f"Location Tracker ({net})" if net else "Location Tracker (DULT)"
+    _tag(ctx, label, "Tracker", intel="DULT TRACKER")
+    if len(p) >= 4:
+        try:
+            near = int(p[2:4], 16) & 1
+        except ValueError:
+            return
+        ctx["intel"].append("STATE: NEAR OWNER" if near else "STATE: SEPARATED FROM OWNER")
+
+
+@passive_decoder(service_uuid="FD5A", name="Samsung Find")
+def samsung_find(ctx):
+    """Samsung offline finding (SmartThings Find): Galaxy SmartTags and lost
+    Galaxy devices broadcast service data 0xFD5A, allocated to Samsung
+    Electronics.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    _tag(ctx, "Samsung SmartTag / SmartThings Find", "Tracker", intel="SAMSUNG FIND")
+
+
+# --- Audio and cars by name -------------------------------------------------
+
+@passive_decoder(name_match=r"^(Galaxy Buds|Jabra )", name="Audio (by name)")
+def audio_by_name(ctx):
+    """Earbuds and headsets that name themselves, e.g. "Galaxy Buds3 Pro" or
+    "Jabra Evolve3 85" (LE Audio advertisements without a company ID).
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = (ctx.get("name") or "").strip()
+    label = "Samsung Galaxy Buds" if name.upper().startswith("GALAXY BUDS") else "Jabra Headset"
+    _tag(ctx, label, "Audio", "audio-headset", intel="MODEL: " + re.sub(r"\s*\(.*$", "", name))
+
+
+@passive_decoder(service_uuid="1853", name="LE Audio")
+def le_audio_device(ctx):
+    """LE Audio devices advertising the Common Audio Service (0x1853), which
+    Fast Pair also uses to flag LE Audio capability. Labels only when nothing
+    more specific matched, and leaves hearing aids (Hearing Access Service
+    0x1854) unlabelled.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    if "1854" in service_uuids(ctx):
+        return
+    _tag(ctx, "LE Audio Device", "Audio", "audio-headset", intel="LE AUDIO")
 
 
 # --- Quick brand decoders (company ID -> label) ---
