@@ -726,6 +726,47 @@ def jbl_tune_le(ctx):
     ctx["intel"].append("AIROHA LE AUDIO")
     ctx["intel"].append("MFG CID 0x0011 (Widcomm legacy, not Harman 0x0057)")
 
+# --- Hisense TV remote (ERF-series, HID) ------------------------------------
+
+@passive_decoder(company_id="000D", name="Hisense TV Remote")
+def hisense_tv_remote(ctx):
+    """Hisense Bluetooth TV remotes (ERF-series, e.g. ERF2W38).
+
+    The remote advertises only on a key press, as an HID keyboard, under
+    company ID 0x000D (Texas Instruments, the SoC vendor, not Hisense). Its
+    manufacturer payload is FFFF followed by an ASCII model/firmware string
+    such as "ERF2W38V1.01". 0x000D is a generic chip-vendor ID shared by many
+    unrelated devices, so claim it only when the advertised name says Hisense
+    or the payload carries an ERF* model string.
+
+    No state is decoded: the remote only advertises transiently while a key is
+    pressed, which is activity, not a stable power state worth reporting.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    name = (ctx.get("name") or "").upper()
+    pay = (mfg_payload(ctx, "000D") or "").upper()
+
+    tail = pay[4:] if pay.startswith("FFFF") else pay
+    model = ""
+    try:
+        text = bytes.fromhex(tail).decode("ascii", "ignore")
+        text = "".join(c for c in text if 32 <= ord(c) < 127).strip()
+        if text.startswith("ERF"):
+            model = text
+    except ValueError:
+        model = ""
+
+    if "HISENSE" not in name and not model:
+        return  # generic Texas Instruments device, not a Hisense remote
+
+    ctx["detected_type"] = ctx.get("detected_type") or "Hisense TV Remote"
+    ctx["icon"] = ctx.get("icon") or "video-display"
+    ctx["ble_class"] = ctx.get("ble_class") or "Remote Control"
+    if model:
+        ctx["intel"].append("MODEL: " + model)
+    ctx["intel"].append("HISENSE REMOTE (HID, wakes on keypress)")
+
 # --- Quick brand decoders (company ID -> label) ---
 
 # Wearables & fitness

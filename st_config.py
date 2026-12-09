@@ -97,7 +97,7 @@ MFG_DICT = {
     "0087": "Garmin", "001D": "Qualcomm", "02F9": "Garmin",
     "012D": "Sony Corporation", "00C4": "LG Electronics",
     "065A": "Zound Industries (Marshall)", "0377": "Mesh Node/Smart Device",
-    "000F": "Broadcom", "0011": "Widcomm, Inc. (legacy)",
+    "000D": "Texas Instruments", "000F": "Broadcom", "0011": "Widcomm, Inc. (legacy)",
     "05A7": "Sonos", "009E": "Bose", "0057": "Harman / JBL", "014F": "B&W Group Ltd.", "0CC2": "Anker",
     "00CC": "Beats", "0157": "Huami (Amazfit/Mi Band)", "006B": "Polar",
     "009F": "Suunto", "03FF": "Withings", "038F": "Xiaomi", "02E5": "Espressif",
