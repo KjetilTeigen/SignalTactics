@@ -88,4 +88,17 @@ def describe(t, body):
             tags.append(f"BATTERY: L {left * 10}% R {right * 10}%")
     elif t == 0x07:
         tags.append("PROXIMITY PAIRING (ENCRYPTED FORMAT)")
+    elif t == 0x0C and len(body) >= 4:
+        # clipboard flag (1), IV / sequence number (2), auth tag (1), encrypted (10).
+        # The sequence number is little endian: on a test iPhone its low byte
+        # stepped B9, BA, BB, BC as video apps took the foreground.
+        clip = "YES" if body[0] else "NO"
+        seq = int.from_bytes(body[1:3], "little")
+        tags.append(f"HANDOFF: SEQ 0x{seq:04X}, CLIPBOARD COPY {clip}")
+    elif t == 0x10 and len(body) >= 2:
+        # Status/action byte and data flags, shown raw. On a test iPhone the
+        # status byte went 0x7C -> 0x34 on screen on and back on screen off
+        # (twice each), but stayed 0x7C while a video app was open, so it is
+        # not labelled until its meaning is pinned down.
+        tags.append(f"NEARBY INFO RAW: STATUS {body[0]:02X} FLAGS {body[1]:02X}")
     return tags
