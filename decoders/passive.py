@@ -181,15 +181,18 @@ def decode(device, adv, addr, shared_devices):
                     if hex_val.startswith("0215") and len(hex_val) >= 44: 
                         detected_type = "iBeacon"
                         
-                    # 0x09 = AirDrop
-                    elif hex_val.startswith("09"): 
+                    # 0x09 = AirPlay Target (0x05 is AirDrop); details in apple_continuity
+                    elif hex_val.startswith("09"):
+                        intel_tags.append("ACTIVE: AIRPLAY TARGET")
+                        detected_type = "Apple AirPlay Target (Apple TV / HomePod / Mac)"
+                    elif hex_val.startswith("05"):
                         intel_tags.append("ACTIVE: AIRDROP")
                         detected_type = "Apple AirDrop"
-                        
-                    # 0x0C = Handoff / Universal Clipboard
-                    # 0x0F = Wi-Fi Password Sharing / Nearby
-                    elif hex_val.startswith("0C") or hex_val.startswith("0F"):
-                        intel_tags.append("ACTIVE: HANDOFF / WI-FI SHARE")
+
+                    # 0x0C = Handoff / Universal Clipboard (0x0F Nearby Action is
+                    # labelled by the apple_continuity community decoder)
+                    elif hex_val.startswith("0C"):
+                        intel_tags.append("ACTIVE: HANDOFF")
                         
                         # v[0]=Type, v[1]=Length. The Device Class is in v[2] or v[3]
                         if len(v) >= 4:
@@ -1070,6 +1073,52 @@ def hamina_clip(ctx):
         ctx["intel"].append("WI-FI SURVEY: HAMINA CLIP")
     while "HAMINA HARDWARE" in ctx["intel"]:   # old label from earlier captures
         ctx["intel"].remove("HAMINA HARDWARE")
+
+
+# --- Apple Continuity (company 0x004C) --------------------------------------
+
+from decoders import apple_continuity as _apple   # noqa: E402
+
+_APPLE_LABELS = {   # most specific first: the first matching type sets the label
+    0x09: "Apple AirPlay Target (Apple TV / HomePod / Mac)",
+    0x07: "Apple AirPods / Beats",
+    0x05: "Apple AirDrop",
+    0x0E: "Apple Instant Hotspot",
+    0x0F: "Apple Nearby Action",
+    0x0C: "Apple Device (Handoff)",
+    0x01: "Apple Device (background app advertising)",
+}
+
+
+@passive_decoder(company_id="004C", name="Apple Continuity")
+def apple_continuity(ctx):
+    """Apple Continuity messages: lists every message in the advertisement
+    and decodes the clear-text fields (see decoders/apple_continuity.py):
+    AirPlay Target IPv4 address (+ port 7000), Nearby Action type,
+    Proximity Pairing model and pod battery. Nearby Info activity codes are
+    not decoded: in field captures the documented nibble does not follow
+    the published table, so it needs validation on known devices first.
+    Also corrects the older built-in labels that called type 0x09
+    "AirDrop" (0x09 is AirPlay Target; AirDrop is 0x05).
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    msgs = _apple.tlvs(mfg_payload(ctx, "004C"))
+    if not msgs:
+        return
+    types = [t for t, _ in msgs]
+    names = [_apple.MSG_TYPES[t].upper() if t in _apple.MSG_TYPES else f"TYPE 0x{t:02X} (UNDOCUMENTED)"
+             for t in types]
+    ctx["intel"].append("APPLE: " + " + ".join(names))
+    for t, body in msgs:
+        ctx["intel"].extend(_apple.describe(t, body))
+    if 0x05 not in types:
+        while "ACTIVE: AIRDROP" in ctx["intel"]:
+            ctx["intel"].remove("ACTIVE: AIRDROP")
+    label = next((_APPLE_LABELS[t] for t in types if t in _APPLE_LABELS), None)
+    if label and ctx.get("detected_type") in ("", None, "Apple AirDrop", "Apple Device",
+                                              "Apple iOS/Mac Device"):
+        ctx["detected_type"] = label
 
 
 # --- Shared helper: service data for one 16-bit UUID --------------------------
