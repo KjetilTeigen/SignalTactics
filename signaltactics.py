@@ -1195,7 +1195,10 @@ with open(_UI_TEMPLATE, encoding="utf-8") as _uifh:
 
 async def main():
     load_oui()
-    app = web.Application()
+    # Capture files replayed via /api/import can be tens of MB. aiohttp's
+    # default request-body limit is 1 MiB, which rejected large .jsonl loads
+    # with HTTP 413 before the handler ran. Raise it so big replays load.
+    app = web.Application(client_max_size=512 * 1024 * 1024)
     
     app.router.add_get('/', handle_index)
     app.router.add_post('/api/config', handle_config_post)

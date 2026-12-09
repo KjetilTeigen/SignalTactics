@@ -803,12 +803,23 @@
             const text = await file.text();
             
             document.getElementById('sys-status').innerText = "LOADING REPLAY...";
-            
-            await fetch('/api/import', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ filename: file.name, data: text })
-            });
+
+            try {
+                const res = await fetch('/api/import', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ filename: file.name, data: text })
+                });
+                if (!res.ok) {
+                    let msg = res.status + " " + res.statusText;
+                    try { const j = await res.json(); if (j.error) msg = j.error; } catch (_) {}
+                    if (res.status === 413) msg = "file too large for the server limit";
+                    document.getElementById('sys-status').innerText = "LOAD FAILED: " + msg;
+                }
+            } catch (err) {
+                document.getElementById('sys-status').innerText = "LOAD FAILED: " + err;
+            }
+            e.target.value = "";  // let the same file be re-loaded
         });
 
         function getFilteredDevs() {
