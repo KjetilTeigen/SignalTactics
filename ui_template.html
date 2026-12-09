@@ -234,7 +234,6 @@
             <select id="cfg-group" class="cfg-select" style="margin:0; flex:1;">
                 <option value="type">Group: Type</option>
                 <option value="vendor">Group: Vendor</option>
-                <option value="mesh">Group: Mesh</option>
                 <option value="none">Group: None</option>
             </select>
             <select id="cfg-sort" class="cfg-select" style="margin:0; flex:1;">
@@ -646,6 +645,7 @@
         let hideStale = loadPref('hideStale', false);
         let showDetails = loadPref('details', false);
         let groupMode = loadPref('groupMode', 'type');
+        if (!['type', 'vendor', 'none'].includes(groupMode)) groupMode = 'type';
         // Anonymous and generic-Apple groups start collapsed: they are the bulk of a busy room.
         let collapsed = new Set(loadPref('collapsed', ['type:anon', 'type:apple']));
         let parsedQuery = [];
@@ -1016,6 +1016,7 @@
         // Mesh grouping: decoders tag mesh members "MESH: <SYSTEM> <ID>", with
         // " (CANDIDATE)" while the ID is not yet confirmed as an installation ID.
         const NO_MESH = '~none';
+        const MESH_PREFIX = 'mesh:';   // group key prefix, cannot clash with a type id or vendor name
         function meshKey(dv) {
             const t = (dv.intel || []).find(x => x.startsWith('MESH: '));
             return t ? t.slice(6).replace(/ \(CANDIDATE\)$/, '') : NO_MESH;
@@ -1111,19 +1112,23 @@
             } else {
                 const groups = new Map();
                 rest.forEach(dv => {
-                    const key = groupMode === 'vendor' ? vendorKey(dv) : groupMode === 'mesh' ? meshKey(dv) : getCategory(dv);
+                    // A device in a known mesh gets its mesh's own group; the rest group as usual.
+                    const mk = meshKey(dv);
+                    const key = mk !== NO_MESH ? MESH_PREFIX + mk : groupMode === 'vendor' ? vendorKey(dv) : getCategory(dv);
                     if (!groups.has(key)) groups.set(key, []);
                     groups.get(key).push(dv);
                 });
                 const keys = [...groups.keys()];
-                if (groupMode === 'type') keys.sort((a, b) => (CAT_ORDER[a] ?? 99) - (CAT_ORDER[b] ?? 99));
-                else if (groupMode === 'mesh') keys.sort((a, b) => (a === NO_MESH) - (b === NO_MESH) || groups.get(b).length - groups.get(a).length || a.localeCompare(b));
-                else keys.sort((a, b) => groups.get(b).length - groups.get(a).length || a.localeCompare(b));
+                const isMesh = k => k.startsWith(MESH_PREFIX);
+                // Mesh groups first (largest first), then the normal groups.
+                if (groupMode === 'type') keys.sort((a, b) => isMesh(b) - isMesh(a) || (isMesh(a) && isMesh(b) ? groups.get(b).length - groups.get(a).length : 0) || (CAT_ORDER[a] ?? 99) - (CAT_ORDER[b] ?? 99) || a.localeCompare(b));
+                else keys.sort((a, b) => isMesh(b) - isMesh(a) || groups.get(b).length - groups.get(a).length || a.localeCompare(b));
                 keys.forEach(key => {
                     const items = groups.get(key);
-                    const cat = groupMode === 'type' ? (CAT_BY_ID[key] || CAT_BY_ID.known) : null;
-                    const label = cat ? cat.label : groupMode === 'mesh' ? meshLabel(key) : key;
-                    h += groupHeader(key, label, cat ? cat.color : (groupMode === 'mesh' && key !== NO_MESH ? '#c69026' : '#8b949e'), items, nowS);
+                    const mesh = isMesh(key);
+                    const cat = groupMode === 'type' && !mesh ? (CAT_BY_ID[key] || CAT_BY_ID.known) : null;
+                    const label = mesh ? meshLabel(key.slice(MESH_PREFIX.length)) : cat ? cat.label : key;
+                    h += groupHeader(key, label, mesh ? '#c69026' : cat ? cat.color : '#8b949e', items, nowS);
                     if (!collapsed.has(groupMode + ':' + key)) items.forEach(dv => { h += rowHTML(dv, nowS); });
                     currentGroupKeys.push(key);
                 });
