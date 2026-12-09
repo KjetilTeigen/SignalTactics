@@ -6,6 +6,8 @@ import os
 import socket
 import platform
 
+__version__ = "0.2.0"   # bump on every release; shown in the UI header and startup banner
+
 IS_LINUX = platform.system() == "Linux"
 
 # --- BLUETOOTH CORE SPECIFICATION CONSTANTS (GHOST MODE) ---

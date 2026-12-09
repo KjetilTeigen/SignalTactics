@@ -29,6 +29,10 @@ _LAST_ACTIVE = {}
 _LAST_ACTIVE_MAX = 5000
 
 
+# Vendor 128-bit service UUID the Hamina Clip advertises (see rule 5 in decode()).
+HAMINA_CLIP_UUID = "a4bcfea8-e582-47ec-a8a8-90a3683f0d49"
+
+
 def decode(device, adv, addr, shared_devices):
     # 2. Extract best possible name for decoding logic
     best_name = device.name or adv.local_name or ""
@@ -465,11 +469,18 @@ def decode(device, adv, addr, shared_devices):
         if not detected_type:
             detected_type = "Samsung SmartThings"
 
-    # 5. Catch Hamina Tusk / Clip
-    elif "HAMINA" in name_upper or "TUSK" in name_upper:
-        detected_type = "Hamina Wi-Fi/BLE Tool"
-        icon = "network-wireless" # Closest to a Walrus! 
-        intel_tags.append("HAMINA HARDWARE")
+    # 5. Hamina Clip Wi-Fi survey device (u-blox BLE module). It advertises as
+    #    "Hamina Tusk" with a vendor 128-bit service UUID; its GAP name is the
+    #    serial, e.g. "Clip-00028".
+    elif ("HAMINA" in name_upper or "TUSK" in name_upper
+          or re.match(r"^CLIP-\d{3,}$", name_upper)
+          or HAMINA_CLIP_UUID in str(combined_uuids).lower()):
+        detected_type = "Hamina Clip (Wi-Fi Survey Device)"
+        ble_class = ble_class or "Wi-Fi Survey Tool"
+        icon = "network-wireless"
+        intel_tags.append("WI-FI SURVEY: HAMINA CLIP")
+        if re.match(r"^CLIP-\d{3,}$", name_upper):
+            intel_tags.append(f"SERIAL: {name_upper.title()}")
 
     # 6. Catch Flipper Zero (Name or RPC Service)
     elif "FLIPPER" in name_upper:
@@ -1036,6 +1047,28 @@ def aqara_device(ctx):
     ctx["detected_type"] = ctx.get("detected_type") or "Aqara Smart Home"
     ctx["ble_class"] = ctx.get("ble_class") or "Smart Home"
     ctx["intel"].append("LUMI / AQARA")
+
+
+# --- Hamina Clip (Wi-Fi survey device) -------------------------------------
+
+@passive_decoder(name_match=r"HAMINA|TUSK|^CLIP-\d{3,}$", name="Hamina Clip")
+def hamina_clip(ctx):
+    """Hamina Clip Wi-Fi site-survey device. Its u-blox BLE module advertises
+    as "Hamina Tusk" with service UUID A4BCFEA8-E582-47EC-A8A8-90A3683F0D49;
+    the GAP Device Name read by Deep Interrogate is the serial ("Clip-00028").
+    The built-in decoder labels it live; this also relabels older captures
+    (which said "Hamina Wi-Fi/BLE Tool") during replay.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
+    if ctx.get("detected_type") in ("", None, "Hamina Wi-Fi/BLE Tool"):
+        ctx["detected_type"] = "Hamina Clip (Wi-Fi Survey Device)"
+    ctx["ble_class"] = ctx.get("ble_class") or "Wi-Fi Survey Tool"
+    ctx["icon"] = ctx.get("icon") or "network-wireless"
+    if "WI-FI SURVEY: HAMINA CLIP" not in ctx["intel"]:
+        ctx["intel"].append("WI-FI SURVEY: HAMINA CLIP")
+    while "HAMINA HARDWARE" in ctx["intel"]:   # old label from earlier captures
+        ctx["intel"].remove("HAMINA HARDWARE")
 
 
 # --- Shared helper: service data for one 16-bit UUID --------------------------
