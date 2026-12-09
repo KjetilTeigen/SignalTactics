@@ -32,6 +32,7 @@ IS_LINUX = platform.system() == "Linux"
 from st_config import (
     HCI_COMMAND_PKT, HCI_EVENT_PKT, OGF_LE_CTL,
     OCF_LE_SET_EXT_SCAN_PARAM, OCF_LE_SET_EXT_SCAN_ENABLE, SOL_HCI, HCI_FILTER,
+    __version__ as APP_VERSION,
     APP_CONFIG, HOST_LABEL, DATA_DIR, RECORDING_DIR, capture_path, events_path, TX_POWER_1M, PATH_LOSS_EXP, MAX_HISTORY,
     MFG_DICT, COMMON_UUIDS, APPEARANCE_DICT,
 )
@@ -71,6 +72,7 @@ KEEP_TAG_PREFIXES = (GATT_TAG, "BT CLASSIC", "CLASSIC SERVICES:", "CLASSIC ADDR:
 WATCHLIST = (
     ("FLIPPER ZERO", "Flipper Zero detected"),
     ("FINDMY OFFLINE BEACON", "Find My device in separated mode detected"),
+    ("HAMINA CLIP", "Someone is fixing the Wi-Fi in your area (Hamina Clip)"),
 )
 WATCH_REAPPEAR_S = 600
 WATCH_SEEN = {}     # address -> last time it was seen with a watchlist tag
@@ -778,7 +780,13 @@ async def _interrogate_logic(mac):
                         decoded = res["formatted"]
                         gatt_log.append(f"  {decoded}")
                         n_read += 1
-                        if res["promote_to_intel"]:
+                        promote = res["promote_to_intel"]
+                        if res["label"] == "Device Name":
+                            # The GAP name often carries the serial ("Clip-00028")
+                            # while the advertisement uses a product name: keep it.
+                            gap = decoded.split(":", 1)[-1].strip()
+                            promote = bool(gap) and gap != (SHARED_DEVICES[mac].get("name") or "")
+                        if promote:
                             badge = f"{GATT_TAG}{decoded}"
                             if badge not in SHARED_DEVICES[mac]["intel"]:
                                 SHARED_DEVICES[mac]["intel"].append(badge)
@@ -872,7 +880,7 @@ async def handle_interrogate(request):
 # ==========================================
 
 async def handle_index(request):
-    page = HTML_PAYLOAD.replace("__HOST_LABEL__", HOST_LABEL)
+    page = HTML_PAYLOAD.replace("__HOST_LABEL__", HOST_LABEL).replace("__APP_VERSION__", APP_VERSION)
     return web.Response(text=page, content_type='text/html')
 
 async def handle_config_post(request):
@@ -1482,7 +1490,7 @@ async def main():
     site = web.TCPSite(runner, '0.0.0.0', 8080)
     
     print(f"\n====================================")
-    print(f"SIGNAL TACTICS [{HOST_LABEL}]")
+    print(f"SIGNAL TACTICS v{APP_VERSION} [{HOST_LABEL}]")
     print(f"Access Radar: http://0.0.0.0:8080")
     print(f"Saving to:    {os.path.join(DATA_DIR, 'captures')}")
     print(f"====================================\n")
