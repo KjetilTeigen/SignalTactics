@@ -103,4 +103,9 @@ def describe(t, body):
         # (twice each), but stayed 0x7C while a video app was open, so it is
         # not labelled until its meaning is pinned down.
         tags.append(f"NEARBY INFO RAW: STATUS {body[0]:02X} FLAGS {body[1]:02X}")
+        # Data flag 0x04 = Wi-Fi (furiousMAC). Verified on a test iPhone: Wi-Fi
+        # off/on twice each in Control Center flipped the flags 1E <-> 18
+        # within seconds. Control Center Wi-Fi only disconnects, so "OFF" may
+        # also mean "not connected".
+        tags.append("WI-FI: ON" if body[1] & 0x04 else "WI-FI: OFF / DISCONNECTED")
     return tags
