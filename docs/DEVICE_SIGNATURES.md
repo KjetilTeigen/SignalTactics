@@ -81,9 +81,9 @@ in the background, but iOS then hides the app's real Bluetooth service ID. It
 turns the ID into one bit in a shared 128-bit field instead; Apple calls that
 field the "overflow area". A set bit means "some app with this hash is running
 in the background". Only 128 bits are shared by all apps, so two apps can land
-on the same bit, and the UI marks a named bit as `LIKELY`. When the app comes
-to the front, iOS advertises the real ID, which names the app for certain.
-Example: Spotify uses ID `3E1D50CD-7E3E-427D-8E1C-B78AA87FE624` and bit 96.
+on the same bit, so the scanner never names an app from a bit. When the app
+comes to the front, iOS advertises the real ID, which names the app for
+certain. Example: Spotify uses ID `3E1D50CD-7E3E-427D-8E1C-B78AA87FE624`.
 
 **How the lock state is learned.** Nearby Info status bit `0x08` flips on
 every lock and unlock, but which value means "unlocked" changes each time the
