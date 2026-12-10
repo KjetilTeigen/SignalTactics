@@ -97,6 +97,21 @@ on, until the 3-byte tag in Nearby Info changes, every packet reads as
 state is shown as unknown (no badge). Waking the screen without unlocking
 flips bit `0x04` instead and does not change the reading.
 
+The foreground-app rule needs the UUIDs of each single packet. GHOST mode
+and macOS provide them; the BlueZ (LIVE) path on Linux does not, because
+BlueZ keeps every UUID a device has sent in a cached list. On that path the
+scanner therefore never reports an app in the foreground and never learns
+the lock state.
+
+**Checking it.** `lock_check.py` replays a marked recording (marks containing
+"unlock" or "lock") through the same decoders and lock logic, and reports
+every reading that disagrees with a mark, the measured lag between bit `0x08`
+flipping and each mark, and, per key period, which bit value the marks imply
+against the value the scanner learned. Marks are expected 2 to 9 s after the
+action (`--lag-min`, `--lag-max`).
+
+    python3 lock_check.py data/recordings/<recording>.jsonl --timeline
+
 Not visible in Nearby Info on iOS 27: screen on/off, Personal Hotspot,
 headphones connecting, which non-Bluetooth app is open.
 
