@@ -53,7 +53,7 @@ All decoders live in `decoders/`, in two files:
 
 1. Open `decoders/passive.py` and scroll to **COMMUNITY DECODERS** at the bottom.
 2. For a plain "company ID -> name and icon", add one `brand(...)` line in the matching group. When you need logic, write a small function tagged with `@passive_decoder(company_id="XXXX")`: it receives a `ctx` dict and mutates it in place (`ctx["detected_type"]`, `ctx["icon"]`, `ctx["ble_class"]`, and append to `ctx["intel"]`). Read the payload bytes with `mfg_payload(ctx, "XXXX")`.
-3. Credit yourself: put `Contributed by: @your-github-handle` in the docstring (or as a comment on your `brand()` line). Your commits show up on GitHub's contributor list as well.
+3. Credit yourself: every decoder names who reverse-engineered it. Put `Contributed by: @your-github-handle` in your function's docstring, or end your `brand()` line with `# @your-github-handle`. The test suite (`python3 -m unittest discover -s tests`) checks that every decoder carries a credit. Your commits show up on GitHub's contributor list as well.
 4. That's it, the scanner picks it up automatically. No core changes needed. One decoder per pull request keeps reviews quick and merges conflict-free.
 
 See [`docs/ADDING_DECODERS.md`](docs/ADDING_DECODERS.md) for the full field reference, and [`docs/DECODER_SOURCES.md`](docs/DECODER_SOURCES.md) for public projects and databases to learn from.

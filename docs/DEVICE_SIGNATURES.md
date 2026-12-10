@@ -106,12 +106,16 @@ the lock state.
 Not visible in Nearby Info on iOS 27: screen on/off, Personal Hotspot,
 headphones connecting, which non-Bluetooth app is open.
 
---- | :--- |
+### Other decoded Apple states
+
+| State | Meaning |
+| :--- | :--- |
 | `ON WRIST / UNLOCKED` | Apple Watch is being worn and unlocked |
 | `OFF WRIST / LOCKED` | Apple Watch taken off the wrist |
-| `SCREEN ON / ACTIVE` | device screen is on / in active use |
-| `WITH OWNER / SAFE` | AirTag is near its owner (not a tracking alert) |
 | `FINDMY OFFLINE BEACON` | item is broadcasting on the offline Find My network |
+
+An AirTag's "with owner" state is not decoded: the short Find My form only
+carries a status byte and key bits, and neither follows the owner's presence.
 
 Because these are decoded states, the live **Events feed** logs the transition
 the moment it changes, for example an Apple Watch going `OFF WRIST -> ON WRIST`.

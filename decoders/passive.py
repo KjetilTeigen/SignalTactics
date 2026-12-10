@@ -620,15 +620,16 @@ def safe_decode(device, adv, addr, shared_devices):
 #      read the payload with mfg_payload(ctx, "CID"), and report a state as a
 #      POWER: / STATUS: / MGMT: tag (see docs/ADDING_DECODERS.md).
 #
-# Credit yourself: put "Contributed by: @your-github-handle" in the docstring,
-# or as a comment on the brand() line. Your commits show up on GitHub too.
+# Credit yourself: every decoder names who reverse-engineered it. A function
+# carries "Contributed by: @your-github-handle" in its docstring; a brand() line
+# ends with "# @your-github-handle". tests/test_decoder_credits.py checks both.
 #
 # These run after the built-in detection above and only fill detected_type and
 # icon when they are still empty, so they never clobber a richer decoder.
 # Keep them pure: read ctx, write ctx, no I/O. Add new ones in the matching
 # group below, one decoder per pull request keeps reviews and merges easy.
 #
-# Initial set contributed by: Kjetil Teigen Hansen (TeigenRF)
+# Initial set contributed by: @KjetilTeigen (Kjetil Teigen Hansen, TeigenRF)
 
 def brand(company_id, label, icon, tag):
     """Register a simple company-ID decoder: label + icon + one intel tag."""
@@ -644,7 +645,10 @@ def brand(company_id, label, icon, tag):
 
 @passive_decoder(company_id="0499", name="Ruuvi")
 def ruuvi_tag(ctx):
-    """Ruuvi environmental tags advertise under company ID 0x0499."""
+    """Ruuvi environmental tags advertise under company ID 0x0499.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
     ctx["detected_type"] = ctx.get("detected_type") or "Ruuvi Sensor"
     ctx["icon"] = ctx.get("icon") or "network-wireless"
     ctx["intel"].append("RUUVI TAG")
@@ -652,7 +656,10 @@ def ruuvi_tag(ctx):
 
 @passive_decoder(company_id="0006", name="Microsoft")
 def microsoft_swift_pair(ctx):
-    """Microsoft (0x0006): Windows devices and Swift Pair accessory beacons."""
+    """Microsoft (0x0006): Windows devices and Swift Pair accessory beacons.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
     ctx["detected_type"] = ctx.get("detected_type") or "Microsoft Device"
     ctx["icon"] = ctx.get("icon") or "computer"
     payload = mfg_payload(ctx, "0006")
@@ -662,7 +669,10 @@ def microsoft_swift_pair(ctx):
 
 @passive_decoder(name="Tile")
 def tile_tracker(ctx):
-    """Tile trackers: company ID 0x067C, or legacy service UUID 0xFEED."""
+    """Tile trackers: company ID 0x067C, or legacy service UUID 0xFEED.
+
+    Contributed by: @KjetilTeigen (TeigenRF)
+    """
     mfg = (ctx.get("mfg_hex") or "").upper()
     uuids = str(ctx.get("uuid_names") or "")
     if mfg_payload(ctx, "067C") or mfg.startswith("067C") or "Tile" in uuids:
@@ -1563,33 +1573,33 @@ def le_audio_device(ctx):
 # --- Quick brand decoders (company ID -> label) ---
 
 # Wearables & fitness
-brand("0087", "Garmin Wearable",     "wearable", "GARMIN")
-brand("0157", "Amazfit / Mi Band",   "wearable", "HUAMI (Amazfit/Mi Band)")
-brand("006B", "Polar (fitness)",     "wearable", "POLAR")
-brand("009F", "Suunto Watch",        "wearable", "SUUNTO")
-brand("03FF", "Withings Health",     "wearable", "WITHINGS")
+brand("0087", "Garmin Wearable",     "wearable", "GARMIN")  # @KjetilTeigen
+brand("0157", "Amazfit / Mi Band",   "wearable", "HUAMI (Amazfit/Mi Band)")  # @KjetilTeigen
+brand("006B", "Polar (fitness)",     "wearable", "POLAR")  # @KjetilTeigen
+brand("009F", "Suunto Watch",        "wearable", "SUUNTO")  # @KjetilTeigen
+brand("03FF", "Withings Health",     "wearable", "WITHINGS")  # @KjetilTeigen
 
 # Audio
-brand("05A7", "Sonos Speaker",       "audio-card",    "SONOS")
-brand("009E", "Bose Audio",          "audio-headset", "BOSE")
-brand("0057", "Harman / JBL Audio",  "audio-headset", "HARMAN / JBL")
-brand("0CC2", "Anker / soundcore",   "audio-headset", "ANKER / SOUNDCORE")
-brand("00CC", "Beats Audio",         "audio-headset", "BEATS")
-brand("065A", "Marshall Audio",      "audio-headset", "MARSHALL")
+brand("05A7", "Sonos Speaker",       "audio-card",    "SONOS")  # @KjetilTeigen
+brand("009E", "Bose Audio",          "audio-headset", "BOSE")  # @KjetilTeigen
+brand("0057", "Harman / JBL Audio",  "audio-headset", "HARMAN / JBL")  # @KjetilTeigen
+brand("0CC2", "Anker / soundcore",   "audio-headset", "ANKER / SOUNDCORE")  # @KjetilTeigen
+brand("00CC", "Beats Audio",         "audio-headset", "BEATS")  # @KjetilTeigen
+brand("065A", "Marshall Audio",      "audio-headset", "MARSHALL")  # @KjetilTeigen
 
 # Smart home / assistants
-brand("00E0", "Google / Nest",       "network-wireless", "GOOGLE FAST PAIR / NEST")
-brand("0171", "Amazon / Echo",       "network-wireless", "AMAZON ECHO")
+brand("00E0", "Google / Nest",       "network-wireless", "GOOGLE FAST PAIR / NEST")  # @KjetilTeigen
+brand("0171", "Amazon / Echo",       "network-wireless", "AMAZON ECHO")  # @KjetilTeigen
 
 # Sensors & DIY
-brand("038F", "Xiaomi Device",       "network-wireless", "XIAOMI")
-brand("02E5", "ESP32 / DIY",         "network-wireless", "ESPRESSIF (ESP32)")
-brand("0059", "Nordic / DIY BLE",    "network-wireless", "NORDIC")
-brand("0E29", "Flipper Zero",        "network-wireless", "FLIPPER ZERO")
+brand("038F", "Xiaomi Device",       "network-wireless", "XIAOMI")  # @KjetilTeigen
+brand("02E5", "ESP32 / DIY",         "network-wireless", "ESPRESSIF (ESP32)")  # @KjetilTeigen
+brand("0059", "Nordic / DIY BLE",    "network-wireless", "NORDIC")  # @KjetilTeigen
+brand("0E29", "Flipper Zero",        "network-wireless", "FLIPPER ZERO")  # @KjetilTeigen
 
 # Trackers & peripherals
-brand("08C3", "Chipolo Tracker",     "network-wireless", "CHIPOLO")
-brand("01DA", "Logitech Device",     "input-mouse",      "LOGITECH")
+brand("08C3", "Chipolo Tracker",     "network-wireless", "CHIPOLO")  # @KjetilTeigen
+brand("01DA", "Logitech Device",     "input-mouse",      "LOGITECH")  # @KjetilTeigen
 
 
 # --- Private drop-in decoders ------------------------------------------------
