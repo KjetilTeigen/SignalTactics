@@ -12,7 +12,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import decoders.passive as passive                   # noqa: E402
-from decoders.apple_continuity import tlvs, describe, tx_power_hint   # noqa: E402
+from decoders.apple_continuity import tlvs, describe, model_family, gatt_identity, airplay_identity, family_hint
+import st_classic   # noqa: E402   # noqa: E402
 from st_vendor import get_vendor, ANONYMOUS          # noqa: E402
 
 
@@ -83,12 +84,60 @@ class SonyTests(unittest.TestCase):
         self.assertEqual(info["detected_type"], "Sony Device")
 
 
-class TxPowerHintTests(unittest.TestCase):
-    def test_known_and_unknown_values(self):
-        self.assertEqual(tx_power_hint("17"), "TX POWER 17 DBM: SEEN ON IPAD")
-        self.assertEqual(tx_power_hint(7), "TX POWER 7 DBM: SEEN ON IPHONE")
-        self.assertIsNone(tx_power_hint("12"))
-        self.assertIsNone(tx_power_hint("N/A"))
+class AirPlayStateTests(unittest.TestCase):
+    def tags(self, hexstr):
+        return [tag for t, body in tlvs(hexstr) for tag in describe(t, body)]
+
+    def test_full_form_is_ready_with_address_and_port(self):
+        tags = self.tags("09081321C0A801021B58160800112233445566")
+        self.assertIn("AIRPLAY TARGET: 192.168.1.2:7000", tags)
+        self.assertIn("STATUS: AIRPLAY READY", tags)
+        self.assertIn("AIRPLAY RAW: FLAGS 13 SEED 21 LEN 8", tags)
+
+    def test_one_byte_form_is_off_network(self):
+        tags = self.tags("090180160800112233445566")
+        self.assertIn("STATUS: OFF NETWORK", tags)
+        self.assertFalse(any(t.startswith("AIRPLAY TARGET:") for t in tags))
+
+    def test_type_16_alone_claims_no_state(self):
+        self.assertFalse(any(t.startswith("STATUS:") for t in self.tags("160800112233445566")))
+
+
+class FamilyHintTests(unittest.TestCase):
+    def test_families_from_decoded_states(self):
+        self.assertEqual(family_hint(["WI-FI: ON", "MOBILE DATA: ON"]), "iPhone")
+        self.assertEqual(family_hint(["PHONE: LOCKED"]), "iPhone / iPad")
+        self.assertEqual(family_hint(["APP IN FOREGROUND: SPOTIFY (PHONE UNLOCKED)"]), "iPhone / iPad")
+        self.assertEqual(family_hint(["AIRPLAY RAW: FLAGS 13 SEED 21 LEN 8"]), "Mac / Apple TV")
+        self.assertIsNone(family_hint(["AIRPLAY RAW: FLAGS 02 SEED 09 LEN 6"]))
+        self.assertIsNone(family_hint(["MOBILE DATA: ON", "STATUS: ON WRIST / UNLOCKED"]))
+        self.assertIsNone(family_hint(["WI-FI: ON", "MOBILE DATA: OFF"]))
+
+
+class GattIdentityTests(unittest.TestCase):
+    def test_model_identifier_names_the_family(self):
+        self.assertEqual(model_family("iPad14,1"), "iPad")
+        self.assertEqual(model_family("iPhone15,2"), "iPhone")
+        self.assertEqual(model_family("AppleTV11,1"), "Apple TV")
+        self.assertEqual(model_family("Mac14,2"), "Mac")
+        self.assertIsNone(model_family("Galaxy S24"))
+        self.assertIsNone(model_family(""))
+
+    def test_identity_uses_gap_name_or_family(self):
+        self.assertEqual(gatt_identity({"Model Number": "AppleTV11,1", "Device Name": "Apple TV"}),
+                         ("Apple TV", "Apple TV"))
+        self.assertEqual(gatt_identity({"Model Number": "iPhone15,2", "Device Name": "Demo phone"}),
+                         ("iPhone", "Demo phone"))
+        self.assertEqual(gatt_identity({"Model Number": "iPad14,1"}), ("iPad", "iPad"))
+        self.assertIsNone(gatt_identity({"Device Name": "iPad"}))
+
+    def test_airplay_target_named_only_by_its_own_classic_class(self):
+        stb = st_classic.classic_tags(0x000424)      # Audio/Video, minor 9: Set-top Box
+        self.assertIn("CLASSIC CLASS: Set-top Box", stb)
+        self.assertEqual(airplay_identity(["ACTIVE: AIRPLAY TARGET"] + stb), "Apple TV")
+        self.assertIsNone(airplay_identity(["ACTIVE: AIRPLAY TARGET", "BT CLASSIC"]))
+        self.assertIsNone(airplay_identity(stb))
+        self.assertIsNone(airplay_identity(["ACTIVE: AIRPLAY TARGET", "CLASSIC CLASS: Loudspeaker"]))
 
 
 class AddressTests(unittest.TestCase):

@@ -468,15 +468,16 @@
         // First match wins. Trackers are checked before icons so an AirTag or pet collar
         // is never filed under "wearable" just because of its icon.
         const RULES = [
+            ['apple',     /^mac \/ apple tv/],   // an AirPlay receiver that is a Mac or an Apple TV
             ['tracker',   /airtag|find ?my|find hub|tile tracker|chipolo|smarttag|tracker|tractive/],
             ['medical',   /medical|\bcgm\b|glucose|cpap|ventilator|insulin|infusion|hearing aid|pulse ?ox/],
             ['vehicle',   /\bcar \(|digital key|vehicle|teltonika|\bobd/],
             ['tv',        /\btv\b|smart ?tv|webos|set-top|\bstb\b|bravia|smartthings|vantiva|altibox|chromecast|power: (on|standby|deep)|art mode/],
             ['wearable',  /watch|garmin|amazfit|mi band|polar|suunto|withings|fitbit|wearable|wrist/],
-            ['audio',     /airpods|audio|headset|headphone|speaker|sonos|bose|jbl|harman|beats|marshall|zound|jabra|soundcore|earbud|\bbuds\b|\becho\b|\bwh-|\bwf-/],
-            ['vr',        /oculus|quest|meta \//],
+            ['audio',     /airpods|homepod|audio|headset|headphone|speaker|sonos|bose|jbl|harman|beats|marshall|zound|jabra|soundcore|earbud|\bbuds\b|\becho\b|\bwh-|\bwf-/],
+            ['vr',        /oculus|quest|meta \/|vision pro/],
             ['phone',     /iphone|ipad|galaxy|pixel|phone/],
-            ['computer',  /macbook|imac|mac mini|apple mac|windows|laptop|desktop|workstation|computer|surface/],
+            ['computer',  /macbook|imac|mac mini|apple mac|^mac\b|windows|laptop|desktop|workstation|computer|surface/],
             ['sensor',    /ruuvi|xiaomi|esp32|espressif|nordic|flipper|beacon|sensor|thermo|hamina/],
             ['infra',     /aruba|access point|mesh node|ev charger|zaptec|charging station|wi-fi survey|hamina/],
             ['home',      /printer|epson|appliance|nespresso|vertuo|coffee|fridge|washer|dishwasher|vacuum|tuya|aqara|smart home|thermostat|\bhue\b|lighting|\blamp\b|\bbulb\b|plejd|govee|smart lock|heat pump|ventilation|\bfan\b|\bpump\b|mower|air fryer|vesync|safety device|nanoleaf/],
@@ -1053,7 +1054,7 @@
         const STATE_ORDER = [/^PHONE:/, /^APP IN FOREGROUND/, /^STATUS:/, /^POWER:/, /^MGMT:/, /^WI-FI:/, /^MOBILE DATA:/];
         // Technical fields: kept, but shown small and last, and only on the
         // locked target or with details on.
-        const RAW_TAG = /^(PLAYSTATION RAW|TX POWER |APPLE:|ACTIVE: NEARBY INFO|NEARBY INFO RAW|OVERFLOW AREA|HANDOFF:|PLEJD RAW|NEARBY ADV HASH|NEARBY DATA|NEARBY V2|FCF1 TYPE|FIND MY: STATUS)/;
+        const RAW_TAG = /^(PLAYSTATION RAW|AIRPLAY RAW|APPLE:|ACTIVE: NEARBY INFO|NEARBY INFO RAW|OVERFLOW AREA|HANDOFF:|PLEJD RAW|NEARBY ADV HASH|NEARBY DATA|NEARBY V2|FCF1 TYPE|FIND MY: STATUS)/;
         function rank(tag, order) {
             const i = order.findIndex(r => r.test(tag));
             return i < 0 ? order.length : i;
@@ -1151,6 +1152,9 @@
             const nowS = Date.now() / 1000;
             let h = '';
 
+            // The locked device took a new address: follow it.
+            const moved = globalData.find(d => d.mac === currentTarget && d.successor);
+            if (moved && globalData.some(d => d.mac === moved.successor)) currentTarget = moved.successor;
             const target = devs.find(d => d.mac === currentTarget);
             if (target) h += `<tr class="grp-hdr pin-hdr"><td colspan="${cols()}">LOCKED TARGET</td></tr>` + rowHTML(target, nowS);
             const rest = devs.filter(d => d.mac !== currentTarget);

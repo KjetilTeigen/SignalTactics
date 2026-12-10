@@ -44,9 +44,11 @@ from st_utils import KalmanFilter, calc_dist, parse_uuids, parse_cod
 import st_classic
 import st_recorder
 from st_phone_state import (apply_mobile_data, apply_lock_state, track_app_uuids, update_shown_states,
-                            note_app_name, is_app_name, reset as reset_phone_state)
+                            note_app_name, is_app_name, link_nearby_hash, link_airplay_successor,
+                            airplay_key, airplay_shared,
+                            reset as reset_phone_state)
 from st_winrt import single_packet as winrt_single_packet
-from decoders.apple_continuity import APP_UUIDS, tx_power_hint
+from decoders.apple_continuity import APP_UUIDS, gatt_identity, airplay_identity, family_hint
 import decoders.registry as decoder_registry
 import decoders.passive as decoders_passive
 
@@ -71,7 +73,7 @@ GATT_TAG = "GATT: "   # prefix for tags learned by Deep Interrogate (kept across
 # Tags that come from somewhere other than the advertisement (Deep Interrogate,
 # a linked Classic inquiry): a new BLE packet must not wipe them.
 LONG_RANGE_TAG = "PHY: CODED (LONG RANGE)"   # GHOST heard it on the Coded PHY
-KEEP_TAG_PREFIXES = (GATT_TAG, "BT CLASSIC", "CLASSIC SERVICES:", "CLASSIC ADDR:", "PHY: CODED")
+KEEP_TAG_PREFIXES = (GATT_TAG, "BT CLASSIC", "CLASSIC CLASS:", "CLASSIC SERVICES:", "CLASSIC ADDR:", "PHY: CODED")
 
 
 # Devices worth a look: an event is logged when one appears, and again if it
@@ -221,6 +223,19 @@ def master_telemetry_callback(device, adv):
         best_name = ""
     if is_app_name(dev, dev.get("name")):
         dev["name"] = "Unknown Device"
+    # Deep Interrogate read the device's own model identifier: that type and
+    # name are certain and win over anything an advertisement suggests.
+    if not dev.get("verified_type"):
+        _family = airplay_identity(dev.get("intel", []))
+        if _family:
+            dev["verified_type"] = dev["verified_name"] = _family
+    if dev.get("verified_type"):
+        detected_type = dev["verified_type"]
+        best_name = dev.get("verified_name") or best_name
+    elif dev.get("family"):
+        # A family from the device's own decoded states (iPhone, iPhone / iPad,
+        # Mac / Apple TV); kept while a packet carries none of them.
+        detected_type = dev["family"]
     current_name = dev.get("name", "Unknown Device")
     
     # ANTI-DOWNGRADE (IDENTITY LOCK)
@@ -280,11 +295,25 @@ def master_telemetry_callback(device, adv):
         # replaced by this packet's, so an old state never lingers next to the new one.
         saved_gatt_intel = [tag for tag in dev.get("intel", []) if tag.startswith(KEEP_TAG_PREFIXES)]
         dev["intel"] = apply_lock_state(addr, apply_mobile_data(addr, list(set(intel_tags + saved_gatt_intel))))
-    if 0x004C in (adv.manufacturer_data or {}):
-        # Tx power arrives on some packets only; dev["tx"] keeps the last value.
-        _hint = tx_power_hint(dev["tx"])
-        _rest = [t for t in dev.get("intel", []) if not t.startswith("TX POWER ")]
-        dev["intel"] = _rest + ([_hint] if _hint else [])
+        _link = link_nearby_hash(addr, dev["intel"], time.time(),
+                                 lambda a: (SHARED_DEVICES.get(a) or {}).get("last_seen"))
+        if _link:
+            dev["intel"].append(_link)
+        _fam = family_hint(dev["intel"])
+        if _fam and not (dev.get("family") == "iPhone" and _fam == "iPhone / iPad"):
+            dev["family"] = _fam
+        _succ = dev.get("successor")
+        if _succ and rssi > -127 and airplay_key(dev["intel"]):
+            # The old address is sending again after the hand-over: two receivers.
+            undo_hand_over(addr, _succ)
+            airplay_shared(airplay_key(dev["intel"]))
+        _prev = link_airplay_successor(addr, dev["intel"], time.time(),
+                                       lambda a: (SHARED_DEVICES.get(a) or {}).get("first_seen"),
+                                       lambda a: (SHARED_DEVICES.get(a) or {}).get("last_seen"))
+        if _prev:
+            hand_over(_prev, addr, dev, "same AirPlay address")
+        if dev.get("successor_of"):
+            dev["intel"].append(f"SAME AIRPLAY TARGET AS {dev['successor_of']}")
     
     dev["velocity"] = round(smooth_rssi - old_rssi, 2)
     dev["rssi"] = round(smooth_rssi, 1)
@@ -628,7 +657,7 @@ CLASSIC_LINKS = {}   # Classic address -> key of the BLE device it was merged in
 def _classic_tags_for(dev, addr, cod, rssi, linked):
     """Replace a device's Classic tags with fresh ones for this inquiry result."""
     old = [t for t in dev.get("intel", [])
-           if t != "BT CLASSIC" and not t.startswith(("CLASSIC SERVICES:", "CLASSIC ADDR:"))
+           if t != "BT CLASSIC" and not t.startswith(("CLASSIC CLASS:", "CLASSIC SERVICES:", "CLASSIC ADDR:"))
            and t != NO_RSSI_TAG]
     tags = st_classic.classic_tags(cod)
     if linked:
@@ -812,6 +841,7 @@ async def _interrogate_logic(mac):
 
             gatt_log = ["CONNECTED. Mapping GATT (standard characteristics read, vendor ones listed only)"]
             n_read = n_skipped = 0
+            gatt_values = {}
             for service in client.services:
                 short_svc = service.uuid.split('-')[0].zfill(8).lower()
                 if short_svc in DANGER_SERVICES:
@@ -842,6 +872,7 @@ async def _interrogate_logic(mac):
                         payload = await client.read_gatt_char(char.uuid)
                         res = decode_gatt_characteristic(char.uuid, bytes(payload))
                         decoded = res["formatted"]
+                        gatt_values[res["label"]] = decoded.split(":", 1)[-1].strip()
                         gatt_log.append(f"  {decoded}")
                         n_read += 1
                         promote = res["promote_to_intel"]
@@ -856,6 +887,12 @@ async def _interrogate_logic(mac):
                                 SHARED_DEVICES[mac]["intel"].append(badge)
                     except Exception as e:
                         gatt_log.append(f"  {short_chr} read failed: {e}")
+            ident = gatt_identity(gatt_values)
+            if ident:
+                dev = SHARED_DEVICES[mac]
+                dev["verified_type"], dev["verified_name"] = ident
+                dev["dtype"], dev["name"] = ident
+                gatt_log.append(f"IDENTIFIED: {ident[0]} (from its Model Number)")
             gatt_log.append(f"DONE. Read {n_read} standard characteristic(s); left {n_skipped} vendor "
                             f"characteristic(s) unread to avoid pairing prompts.")
             SHARED_DEVICES[mac]["gatt_data"] = gatt_log
@@ -1033,6 +1070,43 @@ async def handle_data(request):
 _BAD_RECORDS = set()
 
 
+def hand_over(old_addr, new_addr, dev, why):
+    """A device moved to a new address: carry its identity over, point the old
+    entry at the new one (the UI's locked target follows it), and keep a
+    running recording on the device."""
+    global ACTIVE_RECORDING
+    old = SHARED_DEVICES.get(old_addr) or {}
+    dev["successor_of"] = old_addr
+    old["successor"] = new_addr
+    for key in ("verified_type", "verified_name", "family"):
+        if old.get(key) and not dev.get(key):
+            dev[key] = old[key]
+    if dev.get("verified_type"):
+        dev["dtype"], dev["name"] = dev["verified_type"], dev.get("verified_name") or dev["verified_type"]
+    elif dev.get("family"):
+        dev["dtype"] = dev["family"]
+    if not dev.get("_state_tag") and old.get("_state_tag"):
+        dev["_state_tag"] = old["_state_tag"]
+    rec = ACTIVE_RECORDING
+    if rec is not None and rec.device == old_addr:
+        rec.device = new_addr
+    log_event(new_addr, dev.get("name", ""), "addr",
+              f"{dev.get('name', '')}: new address {new_addr} (was {old_addr}, {why})")
+
+
+def undo_hand_over(old_addr, new_addr):
+    old = SHARED_DEVICES.get(old_addr) or {}
+    new = SHARED_DEVICES.get(new_addr) or {}
+    old.pop("successor", None)
+    if new.get("successor_of") == old_addr:
+        new.pop("successor_of", None)
+        if new.get("verified_type") and new.get("verified_type") == old.get("verified_type"):
+            new.pop("verified_type", None); new.pop("verified_name", None)
+            new["name"], new["dtype"] = "Unknown Device", ""
+    log_event(old_addr, old.get("name", ""), "addr",
+              f"{old.get('name', '')}: still sending, so {new_addr} is another device")
+
+
 def device_payload(mac, dev):
     """One device as the UI expects it. Missing fields get safe defaults."""
     g = dev.get
@@ -1054,6 +1128,8 @@ def device_payload(mac, dev):
         "appSwitches": g("_app_switches", 0),   # count of foreground app UUID changes this session
         # Last lock / mobile-data reading (st_phone_state.update_shown_states).
         "sticky": [v for v in (g("_shown") or {}).values() if v],
+        "successor": g("successor"),         # newer address of the same device
+        "successorOf": g("successor_of"),    # older address of the same device
     }
 
 

@@ -24,9 +24,26 @@ Credits
     - Handoff sequence number: little endian, steps on app switches, lock
       and unlock
     - Find My short form: the second byte holds key bits, not a device class
-    - Advertised Tx power differs by device family: 17 dBm seen on iPad,
-      7 dBm on iPhone
+    - Deep Interrogate: iPhone, iPad and Apple TV answer the standard GATT
+      Device Information Model Number (iPhone15,2, iPad14,1, AppleTV11,1)
+      without pairing, which names the device family with certainty
+    - AirPlay Target: the 8-byte form (flags 0x13, port 7000, followed by
+      type 0x16) is sent by both an Apple TV and a MacBook Pro, so the
+      message alone does not tell them apart; a 6-byte form (flags 0x02,
+      no port) exists too
+    - AirPlay Target state: on leaving the network (Wi-Fi off) a 1-byte
+      0x09 (flags 0x80, no address) is sent for a few seconds, then 0x09
+      stops while 0x16 continues; on return the full form comes back with
+      the seed raised by 2 (two repeats, MacBook Pro). Screen lock does not
+      change it
+    - A Mac takes a new random address and a new 0x16 body on every wake
+      (three lid cycles) while its AirPlay address:port stays; the scanner
+      follows it by that address (st_phone_state.link_airplay_successor)
+    - Advertised Tx power is not fixed per device: one iPad sent 17 dBm and
+      later 3 dBm, so it does not identify a model
 """
+
+import re
 
 MSG_TYPES = {
     0x01: "Overflow Area",
@@ -79,23 +96,75 @@ PP_MODELS = {
 
 AIRPLAY_PORT = 7000
 
+# Model identifier families, as read by Deep Interrogate from the standard
+# GATT Device Information "Model Number" (iPhone15,2, iPad14,1, AppleTV11,1).
+# The identifier is the device's own answer, so its family is certain.
+MODEL_FAMILIES = (
+    ("iPhone", "iPhone"), ("iPad", "iPad"), ("iPod", "iPod touch"),
+    ("AppleTV", "Apple TV"), ("Watch", "Apple Watch"), ("AudioAccessory", "HomePod"),
+    ("RealityDevice", "Apple Vision Pro"), ("MacBookPro", "Mac"), ("MacBookAir", "Mac"),
+    ("MacBook", "Mac"), ("iMac", "Mac"), ("Macmini", "Mac"), ("MacPro", "Mac"), ("Mac", "Mac"),
+)
+_MODEL_ID = re.compile(r"^([A-Za-z]+)\d+,\d+$")
 
-# Advertised Tx power level (AD type 0x0A) is fixed per model. Verified on the
-# maintainer's own devices. Another model may advertise the same value, so the
-# tag says "same as", it does not identify the model.
-# Only the device family is named: the values come from a few devices and
-# other models may send the same level, so this is a hint, never a type.
-TX_POWER_MODELS = {17: "IPAD", 7: "IPHONE"}
 
-
-def tx_power_hint(tx):
-    """'TX POWER 17 DBM: SEEN ON IPAD' for a known value, else None."""
-    try:
-        tx = int(tx)
-    except (TypeError, ValueError):
+def model_family(model_id):
+    """'iPad' for 'iPad14,1', 'Apple TV' for 'AppleTV11,1', else None."""
+    m = _MODEL_ID.match((model_id or "").strip())
+    if not m:
         return None
-    model = TX_POWER_MODELS.get(tx)
-    return f"TX POWER {tx} DBM: SEEN ON {model}" if model else None
+    return dict(MODEL_FAMILIES).get(m.group(1))
+
+
+# Bluetooth Classic class a device declares itself, next to an AirPlay Target
+# advertisement (Apple company ID) from the same address. Apple makes no other
+# set-top box, and an AirPlay receiver that calls itself a desktop or laptop
+# is a Mac. A HomePod or any other class stays a generic AirPlay Target.
+AIRPLAY_CLASSES = {"Set-top Box": "Apple TV", "Desktop": "Mac", "Laptop": "Mac"}
+
+
+def airplay_identity(tags):
+    """'Apple TV' for AirPlay Target + Classic class Set-top Box, else None."""
+    if "ACTIVE: AIRPLAY TARGET" not in tags:
+        return None
+    for t in tags:
+        if t.startswith("CLASSIC CLASS: "):
+            return AIRPLAY_CLASSES.get(t[len("CLASSIC CLASS: "):])
+    return None
+
+
+def family_hint(tags):
+    """The device family a device's own decoded tags point to, or None.
+
+    iPhone          Nearby Info says mobile data is on (a cellular iPad
+                    would match too; they are rare)
+    iPhone / iPad   the learned lock state or an app on screen (iOS and
+                    iPadOS behave the same in every recording so far)
+    Mac / Apple TV  the 8-byte AirPlay Target with flags 0x13, sent alike by
+                    a MacBook Pro and an Apple TV
+    Apple Watch states are decoded on their own and never get a family here.
+    """
+    if any("WRIST" in t for t in tags):
+        return None
+    if "MOBILE DATA: ON" in tags:
+        return "iPhone"
+    if any(t.startswith(("PHONE: ", "APP IN FOREGROUND:")) for t in tags):
+        return "iPhone / iPad"
+    if any(t.startswith("AIRPLAY RAW: FLAGS 13 ") and t.endswith(" LEN 8") for t in tags):
+        return "Mac / Apple TV"
+    return None
+
+
+def gatt_identity(values):
+    """(family, name) from Deep Interrogate reads {label: value}, else None.
+
+    The name is the GAP Device Name ("iPad", "Apple TV", or the owner's own
+    name on an iPhone); without one, the family is the name.
+    """
+    family = model_family(values.get("Model Number"))
+    if not family:
+        return None
+    return family, (values.get("Device Name") or "").strip() or family
 
 
 def tlvs(hexstr):
@@ -135,6 +204,13 @@ def describe(t, body):
             p = int.from_bytes(body[6:8], "big")
             port = f":{p}" if p == AIRPLAY_PORT else ""
         tags.append(f"AIRPLAY TARGET: {ip}{port}")
+        tags.append(f"AIRPLAY RAW: FLAGS {body[0]:02X} SEED {body[1]:02X} LEN {len(body)}")
+        tags.append("STATUS: AIRPLAY READY")
+    elif t == 0x09 and len(body) == 1:
+        # Sent for a few seconds when the receiver leaves its network (Wi-Fi
+        # off, twice in a marked MacBook Pro recording), then 0x09 stops.
+        tags.append("STATUS: OFF NETWORK")
+        tags.append(f"AIRPLAY RAW: FLAGS {body[0]:02X} LEN 1")
     elif t == 0x0F and len(body) >= 2:
         name = NEARBY_ACTIONS.get(body[1])
         tags.append(f"NEARBY ACTION: {name}" if name else f"NEARBY ACTION: TYPE 0x{body[1]:02X}")

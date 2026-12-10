@@ -144,19 +144,96 @@ def track_app_uuids(dev, uuids, now, app_names):
 # A name that an iOS app advertises. An app advertising its own service UUID
 # can put a local name in the same packet; Spotify sends "4" on iPhone and iPad
 # alike (198 of 198 Spotify packets in a recording, no other packet). That is
-# the app's name, so it must never become the device's name.
+# the app's name, so it must never become the device's name. A phone's own
+# name (as Windows or macOS report it) also rides on app packets, but it shows
+# up on packets without an app UUID too, so it is never taken for an app's.
 def note_app_name(dev, is_apple, uuids, local_name):
-    """Remember local_name when it came with an app's 128-bit UUID."""
-    if local_name and is_apple and any(len(u) == 36 for u in uuids or []):
-        names = dev.setdefault("_app_names", [])
-        if local_name not in names:
-            names.append(local_name)
+    """Count where local_name was seen: with an app's 128-bit UUID or without."""
+    if not local_name:
+        return
+    with_app = is_apple and any(len(u) == 36 for u in uuids or [])
+    names = dev.setdefault("_app_names" if with_app else "_plain_names", [])
+    if local_name not in names:
+        names.append(local_name)
 
 
 def is_app_name(dev, name):
-    return bool(name) and name in dev.get("_app_names", [])
+    """Seen only together with an app UUID, never on its own."""
+    return bool(name) and name in dev.get("_app_names", []) and name not in dev.get("_plain_names", [])
+
+
+# Quick Share (0xFEF3) advertisement hash: it stays the same when an Android
+# phone rotates its address, so a second address with the same hash is
+# linked to the first one. The tag states the shared hash, nothing more.
+NEARBY_HASH_OWNER = {}
+NEARBY_HASH_HOLD_S = 900
+
+
+def link_nearby_hash(addr, tags, now, last_seen):
+    """'SAME NEARBY HASH AS <addr>' when another live address sent this hash.
+
+    last_seen(addr) gives that address's last-seen time, or None if gone.
+    """
+    h = next((t[len("NEARBY ADV HASH: "):] for t in tags if t.startswith("NEARBY ADV HASH: ")), None)
+    if not h:
+        return None
+    owner = NEARBY_HASH_OWNER.get(h)
+    seen = last_seen(owner) if owner and owner != addr else None
+    if seen is not None and now - seen <= NEARBY_HASH_HOLD_S:
+        return f"SAME NEARBY HASH AS {owner}"
+    NEARBY_HASH_OWNER[h] = addr
+    return None
+
+
+# AirPlay Target address hand-over. A Mac (seen three times on a MacBook Pro)
+# takes a new random address, and a new type 0x16 body, each time it sleeps
+# and wakes, but keeps advertising the same AirPlay IPv4 address and port.
+# A new address is the same receiver when it sends that address:port and the
+# previous sender went quiet before the new one appeared. If both send it at
+# the same time they are two receivers (same private IP on two networks) and
+# nothing is linked.
+AIRPLAY_OWNER = {}
+AIRPLAY_SHARED = set()     # address:port sent by two live receivers: never linked
+AIRPLAY_HANDOVER_S = 1800
+AIRPLAY_OVERLAP_S = 3.0
+
+
+def link_airplay_successor(addr, tags, now, first_seen, last_seen):
+    """The previous address of this AirPlay receiver, or None.
+
+    first_seen(a) / last_seen(a) give an address's first and last packet time,
+    or None when it is unknown.
+    """
+    key = next((t[len("AIRPLAY TARGET: "):] for t in tags if t.startswith("AIRPLAY TARGET: ")), None)
+    if not key or ":" not in key or key in AIRPLAY_SHARED:   # the port is part of the key
+        return None
+    owner = AIRPLAY_OWNER.get(key)
+    if owner == addr:
+        return None
+    if owner is None:
+        AIRPLAY_OWNER[key] = addr
+        return None
+    old_last, new_first = last_seen(owner), first_seen(addr)
+    if old_last is None or new_first is None or now - old_last > AIRPLAY_HANDOVER_S:
+        AIRPLAY_OWNER[key] = addr          # the old one is gone for good
+        return None
+    if old_last > new_first + AIRPLAY_OVERLAP_S:
+        return None                        # both alive: two receivers
+    AIRPLAY_OWNER[key] = addr
+    return owner
+
+
+def airplay_key(tags):
+    return next((t[len("AIRPLAY TARGET: "):] for t in tags if t.startswith("AIRPLAY TARGET: ")), None)
+
+
+def airplay_shared(key):
+    """Both addresses kept sending: two receivers. Stop linking this key."""
+    if key:
+        AIRPLAY_SHARED.add(key)
+        AIRPLAY_OWNER.pop(key, None)
 
 
 def reset():
     """Forget everything learned (new capture, seek, replay end)."""
-    CELL_SEEN.clear(); LOCK_CAL.clear(); LAST_NI.clear()
+    CELL_SEEN.clear(); LOCK_CAL.clear(); LAST_NI.clear(); NEARBY_HASH_OWNER.clear(); AIRPLAY_OWNER.clear(); AIRPLAY_SHARED.clear()

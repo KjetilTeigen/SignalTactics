@@ -184,7 +184,7 @@ def decode(device, adv, addr, shared_devices):
                     # 0x09 = AirPlay Target (0x05 is AirDrop); details in apple_continuity
                     elif hex_val.startswith("09"):
                         intel_tags.append("ACTIVE: AIRPLAY TARGET")
-                        detected_type = "Apple AirPlay Target (Apple TV / HomePod / Mac)"
+                        detected_type = "AirPlay Target"
                     elif hex_val.startswith("05"):
                         intel_tags.append("ACTIVE: AIRDROP")
                         detected_type = "Apple AirDrop"
@@ -395,7 +395,10 @@ def decode(device, adv, addr, shared_devices):
     uuid_names = " | ".join(parse_uuids(combined_uuids))
     
     # --- TACTICAL OVERRIDE FOR TVs / STBs / SMARTTHINGS ---
-    known_name = shared_devices.get(addr, {}).get("name", "")
+    # Only a name the device itself advertised counts here: the scanner's own
+    # labels ("AirPlay Target") must not feed the TV and box rules below.
+    _known = shared_devices.get(addr, {})
+    known_name = _known.get("name", "") if _known.get("named") else ""
     best_name = device.name or adv.local_name or known_name
     name_upper = best_name.upper()
     
@@ -1075,7 +1078,7 @@ def hamina_clip(ctx):
 from decoders import apple_continuity as _apple   # noqa: E402
 
 _APPLE_LABELS = {   # most specific first: the first matching type sets the label
-    0x09: "Apple AirPlay Target (Apple TV / HomePod / Mac)",
+    0x09: "AirPlay Target",
     0x07: "Apple AirPods / Beats",
     0x05: "Apple AirDrop",
     0x0E: "Apple Instant Hotspot",
@@ -1493,11 +1496,12 @@ def google_fcf1(ctx):
     showed GAP name "Android-<n>", a 0xFCF1 GATT service holding the Fast Pair
     characteristic FE2C1237 and a 0xFEF3 (Nearby) service, i.e. an Android
     phone. The service data is a type byte (0x04 in every sample so far)
-    followed by ~19 rotating bytes, not decoded.
+    followed by ~19 rotating bytes, not decoded. One interrogated phone does
+    not make every 0xFCF1 advertiser a phone, so no device class is set.
 
     Contributed by: @KjetilTeigen (TeigenRF)
     """
-    _tag(ctx, "Android Device (Google 0xFCF1)", "Phone", intel="GOOGLE 0xFCF1")
+    _tag(ctx, "Android Device (Google 0xFCF1)", intel="GOOGLE 0xFCF1")
     p = _svc_payload(ctx, "FCF1")
     if len(p) >= 2:
         ctx["intel"].append(f"FCF1 TYPE: {p[:2]}")

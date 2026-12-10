@@ -55,13 +55,44 @@ re-checked on an iPhone with iOS 27.3.1 by toggling one thing at a time.
 | `01` | Overflow area | which background-app bits are set (see below) |
 | `05` | AirDrop | presence |
 | `07` | Proximity Pairing (AirPods / Beats) | model and battery when not encrypted |
-| `09` | AirPlay Target | IPv4 address, port 7000 |
+| `09` | AirPlay Target | IPv4 address, port, flags and seed (raw) |
 | `0C` | Handoff | sequence number (steps on app switches, lock and unlock) |
 | `0F` | Nearby Action | action type, including `0x33` Share sheet / AirDrop ready |
 | `10` | Nearby Info | Wi-Fi, mobile data, lock state (learned) |
 | `12` | Find My | separated-mode beacon vs. short owner form |
 | `16` | undocumented | shown raw; 8 bytes, first byte `00`, also sent next to AirPlay Target |
 | `1C` | undocumented | shown raw; 9 bytes, first byte `29` |
+
+**AirPlay Target details.** Body: flags (1 byte), seed (1 byte), the
+receiver's IPv4 address (4 bytes) and, in the 8-byte form, its AirPlay port
+(2 bytes, big endian, 7000). An Apple TV and a MacBook Pro both send the
+8-byte form with flags `0x13`, each followed by type `0x16`, so the message
+does not tell them apart; the seed differs per device. A 6-byte form with
+flags `0x02` and no port is sent by other receivers. Flags and seed are shown
+raw (`AIRPLAY RAW`).
+
+A marked MacBook Pro recording (each change repeated twice) shows:
+
+| Action | Advertisement | State shown |
+| :--- | :--- | :--- |
+| Wi-Fi off | 1-byte `0x09` (flags `0x80`, no address) for a few seconds, then only type `0x16` | `STATUS: OFF NETWORK` (kept while only `0x16` is sent) |
+| Wi-Fi on | full 8-byte form again, seed raised by 2 | `STATUS: AIRPLAY READY` |
+| Screen lock / unlock | no change | none |
+| AirDrop off | no change in this message | none |
+
+Closing the lid stops advertising. On every wake (three lid cycles) the Mac
+comes back with a new random address and a new type `0x16` body, while the
+AirPlay address, port, flags and seed stay the same; the `0x16` body does not
+change while the address stays.
+
+**Following a receiver across addresses.** When a new address sends an
+AirPlay address and port that an address which has since gone quiet sent
+before, the scanner treats it as the same receiver: the new row gets
+`SAME AIRPLAY TARGET AS <old address>`, keeps an identity read by Deep
+Interrogate, a locked target in the UI moves to it, and a running recording
+continues on it. If the old address sends again afterwards, the two are
+different receivers (the same private IP on two networks): the link is undone
+and that address is not linked again in the session.
 
 **Nearby Info details.** With the 3-byte tag present (data flag `0x10`), data
 flags `0x02` and `0x01` each add one byte after the tag, shown raw as
@@ -75,12 +106,36 @@ can put a local name in the same packet: Spotify sends `4`, the same on iPhone
 and iPad, and only in its own packets. The scanner never uses such a name as
 the device name.
 
-**Tx power.** The advertised Tx power level differs by device family: 17 dBm
-has been seen on iPad and 7 dBm on iPhone. These values come from a few
-devices and other models may send the same level, so the decoder adds
-`TX POWER 17 DBM: SEEN ON IPAD` as a hint, never as a device type. The type
-stays `Apple Device` until a clear signature names it. Verified values for
-more models are welcome.
+**Tx power.** The advertised Tx power level is not fixed per device: one iPad
+sent 17 dBm and later 3 dBm. It is shown as a value only and does not name a
+device type.
+
+**Device family from passive states.** Without a Deep Interrogate, a row
+gets a family from what the device itself decoded, and keeps it:
+
+| Seen | Shown as | Note |
+| :--- | :--- | :--- |
+| `MOBILE DATA: ON` | `iPhone` | a cellular iPad would match too; they are rare |
+| learned lock state or an app on screen | `iPhone / iPad` | both behave the same so far |
+| AirPlay Target, 8-byte form, flags `0x13` | `Mac / Apple TV` | sent alike by a MacBook Pro and an Apple TV |
+
+Apple Watch keeps its own states. Anything else stays `Apple Device`.
+
+**Identity from Deep Interrogate.** iPhone, iPad and Apple TV answer the
+standard GATT Device Information Model Number without pairing, with Apple's
+model identifier (`iPhone15,2`, `iPad14,1`, `AppleTV11,1`). That names the
+family with certainty, so after a Deep Interrogate the row shows `iPhone`,
+`iPad` or `Apple TV` as its type and the GAP Device Name as its name (iPad
+and Apple TV answer with the generic product name, an iPhone with the name
+its owner gave it). An AirPlay Target (message 0x09, which carries the
+receiver's IPv4 address) whose Bluetooth Classic inquiry answer declares the
+class Set-top Box is named `Apple TV`, and one that declares Desktop or Laptop
+`Mac`. The class is the device's own Class of Device, shown as
+`CLASSIC CLASS: ...`; a scanner label never feeds it. Any other AirPlay
+Target (HomePod, or no Classic answer) stays `Apple AirPlay Target`. Until
+one of these, an Apple device stays `Apple Device`. The
+identity belongs to the address it was read from; a rotated address starts
+again as `Apple Device`.
 
 **Address `00:00:00:00:00:00`** (Windows) is an advertisement sent without an
 address (Bluetooth 5 anonymous advertising), shown as an anonymous advertiser
@@ -183,6 +238,22 @@ twice with marks). The payload stayed byte-identical across an address change,
 so it links the rotating addresses of one device.
 
 ---
+
+## Google Quick Share and 0xFCF1 (Android)
+
+**Quick Share (service data 0xFEF3).** Android phones, Chromebooks and PCs
+that are visible for Quick Share send the Nearby BLE v2 header (published in
+google/nearby): a version and slot-count byte, a 10-byte service Bloom
+filter, a 4-byte advertisement hash and an optional PSM, then encrypted
+endpoint data. The hash does not change when the device rotates its address,
+so a second address sending a hash that a live address already sent gets the
+tag `SAME NEARBY HASH AS <address>`. The tag states the shared hash; it does
+not merge the rows.
+
+**Google 0xFCF1 (service data).** A type byte (`04` in every sample so far)
+followed by about 19 rotating bytes, not decoded. A Deep Interrogate of one
+such advertiser showed an Android phone; the type does not claim a device
+class for the others.
 
 ## Meta / Oculus Quest
 

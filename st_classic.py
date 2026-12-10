@@ -105,7 +105,10 @@ def classic_type(cod):
 def classic_tags(cod):
     """Intel tags for a Classic device with this Class of Device."""
     tags = ["BT CLASSIC"]
-    _, _, services = classic_type(cod)
+    label, _, services = classic_type(cod)
+    if label:
+        # The class the device declares itself (Class of Device), never guessed.
+        tags.append("CLASSIC CLASS: " + label)
     if services:
         tags.append("CLASSIC SERVICES: " + ", ".join(services))
     return tags
