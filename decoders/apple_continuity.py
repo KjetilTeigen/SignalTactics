@@ -24,6 +24,7 @@ Credits
     - Handoff sequence number: little endian, steps on app switches, lock
       and unlock
     - Find My short form: the second byte holds key bits, not a device class
+    - Advertised Tx power per model: iPad Pro (M2) 17 dBm, iPhone 16 Pro Max 7 dBm
 """
 
 MSG_TYPES = {
@@ -76,6 +77,22 @@ PP_MODELS = {
 }
 
 AIRPLAY_PORT = 7000
+
+
+# Advertised Tx power level (AD type 0x0A) is fixed per model. Verified on the
+# maintainer's own devices. Another model may advertise the same value, so the
+# tag says "same as", it does not identify the model.
+TX_POWER_MODELS = {17: "IPAD PRO (M2)", 7: "IPHONE 16 PRO MAX"}
+
+
+def tx_power_hint(tx):
+    """'TX POWER 17 DBM: SAME AS IPAD PRO (M2)' for a known value, else None."""
+    try:
+        tx = int(tx)
+    except (TypeError, ValueError):
+        return None
+    model = TX_POWER_MODELS.get(tx)
+    return f"TX POWER {tx} DBM: SAME AS {model}" if model else None
 
 
 def tlvs(hexstr):
@@ -147,11 +164,22 @@ def describe(t, body):
         # (twice each), but stayed 0x7C while a video app was open, so it is
         # not labelled until its meaning is pinned down.
         raw = f"NEARBY INFO RAW: STATUS {body[0]:02X} FLAGS {body[1]:02X}"
-        if body[1] & 0x10 and len(body) >= 5:
+        tagged = bool(body[1] & 0x10) and len(body) >= 5
+        if tagged:
             # 3-byte tag; it changes when the phone rotates its keys (with the
             # address), so it marks the period a learned lock polarity holds.
             raw += f" TAG {body[2:5].hex().upper()}"
+            if len(body) > 5:
+                # Optional bytes for data flags 0x02 and 0x01, shown raw. Across
+                # several devices the byte that also appears alone with 0x02 comes
+                # first, and the 0x01 byte (second) always ended in hex 8.
+                # Meaning not yet known.
+                raw += f" EXTRA {body[5:].hex().upper()}"
         tags.append(raw)
+        if not tagged:
+            # Wi-Fi and mobile data were verified only on Nearby Info with the
+            # 3-byte tag (iPhones). A short form says nothing verified.
+            return tags
         # Data flag 0x04 = Wi-Fi (furiousMAC). Verified on a test iPhone: Wi-Fi
         # off/on twice each in Control Center flipped the flags 1E <-> 18
         # within seconds. Control Center Wi-Fi only disconnects, so "OFF" may

@@ -283,7 +283,7 @@
             </div>
         </div>
         
-        <div style="font-size:0.72rem; color:var(--sub); text-transform:uppercase; letter-spacing:1px; margin-top:15px; margin-bottom:-8px;">Filter by type (click, multi-select)</div>
+        <div style="font-size:0.72rem; color:var(--sub); text-transform:uppercase; letter-spacing:1px; margin-top:15px; margin-bottom:-8px;">Filter by type (click to show only that type, click more to add)</div>
         <div class="legend" id="radar-legend"></div>
         
         <button onclick="exportData()" class="export">💾 EXPORT JSON STATE</button>
@@ -657,10 +657,22 @@
         let currentGroupKeys = [];
         let lastCatCounts = {};
         let lastTotal = 0;
-        activeFilters = new Set(loadPref('filters', []));
+        // Saved selection: drop types that no longer exist.
+        activeFilters = new Set(loadPref('filters', []).filter(id => CATEGORIES.some(c => c.id === id)));
 
+        // A selection that covers every type in view means "all", same as none.
+        function filterIsAll() {
+            const present = Object.keys(lastCatCounts).filter(c => lastCatCounts[c] > 0);
+            return activeFilters.size > 0 && present.length > 0 && present.every(c => activeFilters.has(c));
+        }
+
+        // Click a type to show only that type; click more types to add them,
+        // click a selected type again to remove it. Removing the last one, or
+        // "Show all", shows everything again.
         function toggleFilter(cat) {
-            if (activeFilters.has(cat)) activeFilters.delete(cat); else activeFilters.add(cat);
+            if (activeFilters.size === 0 || filterIsAll()) activeFilters = new Set([cat]);
+            else if (activeFilters.has(cat)) activeFilters.delete(cat);
+            else activeFilters.add(cat);
             savePref('filters', [...activeFilters]);
             lastSortTime = 0;
             updateUI();
@@ -672,10 +684,11 @@
             CATEGORIES.forEach(c => {
                 const n = counts[c.id] || 0;
                 if (!n && !activeFilters.has(c.id)) return;
-                const cls = activeFilters.size === 0 ? '' : (activeFilters.has(c.id) ? 'active' : 'dimmed');
+                const cls = (activeFilters.size === 0 || filterIsAll()) ? '' : (activeFilters.has(c.id) ? 'active' : 'dimmed');
                 h += `<div class="legend-item ${cls}" data-cat="${c.id}"><span class="dot" style="background:${c.color}"></span> ${c.label} <span class="cnt">${n}</span></div>`;
             });
             h += `<div class="legend-item" style="cursor: default;"><span class="dot" style="background:#d6545c; border: 1px solid white;"></span> Target locked</div>`;
+            if (activeFilters.size && !filterIsAll()) h += `<div class="legend-item" data-reset="1" style="text-decoration: underline;">Show all</div>`;
             if (el.innerHTML !== h) el.innerHTML = h;
         }
 
@@ -721,6 +734,9 @@
         groupSel.onchange = (e) => { groupMode = e.target.value; savePref('groupMode', groupMode); updateTable(); };
 
         document.getElementById('radar-legend').addEventListener('click', (e) => {
+            if (e.target.closest('.legend-item[data-reset]')) {
+                activeFilters.clear(); savePref('filters', []); lastSortTime = 0; updateUI(); return;
+            }
             const it = e.target.closest('.legend-item[data-cat]');
             if (it) toggleFilter(it.dataset.cat);
         });
@@ -1037,7 +1053,7 @@
         const STATE_ORDER = [/^PHONE:/, /^APP IN FOREGROUND/, /^STATUS:/, /^POWER:/, /^MGMT:/, /^WI-FI:/, /^MOBILE DATA:/];
         // Technical fields: kept, but shown small and last, and only on the
         // locked target or with details on.
-        const RAW_TAG = /^(APPLE:|ACTIVE: NEARBY INFO|NEARBY INFO RAW|OVERFLOW AREA|HANDOFF:|PLEJD RAW|NEARBY ADV HASH|NEARBY DATA|NEARBY V2|FCF1 TYPE|FIND MY: STATUS)/;
+        const RAW_TAG = /^(PLAYSTATION RAW|TX POWER |APPLE:|ACTIVE: NEARBY INFO|NEARBY INFO RAW|OVERFLOW AREA|HANDOFF:|PLEJD RAW|NEARBY ADV HASH|NEARBY DATA|NEARBY V2|FCF1 TYPE|FIND MY: STATUS)/;
         function rank(tag, order) {
             const i = order.findIndex(r => r.test(tag));
             return i < 0 ? order.length : i;

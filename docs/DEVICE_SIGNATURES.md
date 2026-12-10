@@ -60,6 +60,25 @@ re-checked on an iPhone with iOS 27.3.1 by toggling one thing at a time.
 | `0F` | Nearby Action | action type, including `0x33` Share sheet / AirDrop ready |
 | `10` | Nearby Info | Wi-Fi, mobile data, lock state (learned) |
 | `12` | Find My | separated-mode beacon vs. short owner form |
+| `16` | undocumented | shown raw; 8 bytes, first byte `00`, also sent next to AirPlay Target |
+| `1C` | undocumented | shown raw; 9 bytes, first byte `29` |
+
+**Nearby Info details.** With the 3-byte tag present (data flag `0x10`), data
+flags `0x02` and `0x01` each add one byte after the tag, shown raw as
+`EXTRA`. When both are set, the byte seen alone with `0x02` comes first; the
+`0x01` byte has ended in hex `8` on every device seen so far. Their meaning is
+not yet known. Wi-Fi and mobile data are only decoded from the tagged form:
+a 2-byte Nearby Info (status and flags only) claims neither.
+
+**Tx power.** The advertised Tx power level is fixed per model: iPad Pro (M2)
+sends 17 dBm, iPhone 16 Pro Max 7 dBm (verified on the maintainer's devices).
+Other models may send the same values, so the decoder adds
+`TX POWER 17 DBM: SAME AS IPAD PRO (M2)` as a hint, not as a device type.
+Verified values for more models are welcome.
+
+**Address `00:00:00:00:00:00`** (Windows) is an advertisement sent without an
+address (Bluetooth 5 anonymous advertising), shown as an anonymous advertiser
+rather than looked up as an IEEE vendor prefix.
 
 ### Decoded Apple Watch state
 
@@ -150,8 +169,12 @@ A/V profile UUIDs confirms the radio is active and ready.
 - **Addressing:** randomised MAC (`AddressType: random`)
 - **What it tells you:** wake / pairing activity.
 
-Broadcasts a ~24-byte payload. A long `0x012D` payload (over 20 bytes) indicates
-a PS5 rest-mode wake beacon or an actively pairing DualSense controller.
+Broadcasts a 26-byte payload starting `02 00 01`, identified as
+`Sony PlayStation (PS5 / DualSense)` and shown raw (`PLAYSTATION RAW`). It was
+sent while a DualSense was in use with a PS5. Whether the console or the
+controller sends it is not yet known (test: turn the controller off and on
+twice with marks). The payload stayed byte-identical across an address change,
+so it links the rotating addresses of one device.
 
 ---
 
