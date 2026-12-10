@@ -64,6 +64,14 @@ def tlvs(hexstr):
     out, i = [], 0
     while i + 2 <= len(b):
         t, ln = b[i], b[i + 1]
+        if t == 0x01:
+            # Overflow area: no length byte, a fixed 16-byte (128-bit) bitmap.
+            # iOS sets one hashed bit per service UUID that a background app
+            # advertises (Apple CoreBluetooth: background apps' service UUIDs
+            # go to the "overflow" area).
+            out.append((t, b[i + 1:i + 17]))
+            i += 17
+            continue
         if t == 0 and ln == 0:
             break
         out.append((t, b[i + 2:i + 2 + ln]))
@@ -92,6 +100,10 @@ def describe(t, body):
             tags.append(f"BATTERY: L {left * 10}% R {right * 10}%")
     elif t == 0x07:
         tags.append("PROXIMITY PAIRING (ENCRYPTED FORMAT)")
+    elif t == 0x01 and len(body) == 16:
+        bits = [n for n in range(128) if body[n // 8] & (0x80 >> (n % 8))]
+        if bits:
+            tags.append("OVERFLOW AREA: APP SERVICE BIT " + ", ".join(str(n) for n in bits))
     elif t == 0x0C and len(body) >= 4:
         # clipboard flag (1), IV / sequence number (2), auth tag (1), encrypted (10).
         # The sequence number is little endian: on a test iPhone its low byte

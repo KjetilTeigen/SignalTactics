@@ -1010,7 +1010,7 @@
             if (/OFFLINE BEACON|FLIPPER ZERO/.test(t)) return 'alert';
             if (/DEEP SLEEP|DEEP STANDBY|OFF WRIST|OFF FACE|\bLOCKED\b|ASLEEP|REMOVED|WI-FI: OFF|MOBILE DATA: OFF/.test(t)) return 'off';
             if (/STANDBY|IDLE|ART MODE|BACKGROUND/.test(t)) return 'standby';
-            if (/POWER: ON|SCREEN ON|IN USE|ON WRIST|AWAKE|CONSOLE ACTIVE|WITH OWNER|MGMT: PRODUCTION|\bWORN\b|WI-FI: ON|MOBILE DATA: ON/.test(t)) return 'on';
+            if (/POWER: ON|SCREEN ON|IN USE|ON WRIST|AWAKE|CONSOLE ACTIVE|WITH OWNER|MGMT: PRODUCTION|\bWORN\b|WI-FI: ON|MOBILE DATA: ON|PHONE UNLOCKED/.test(t)) return 'on';
             return '';
         }
         // Mesh grouping: decoders tag mesh members "MESH: <SYSTEM> <ID>", with
