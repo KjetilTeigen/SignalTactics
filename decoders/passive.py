@@ -1094,6 +1094,15 @@ def apple_continuity(ctx):
     ctx["intel"].append("APPLE: " + " + ".join(names))
     for t, body in msgs:
         ctx["intel"].extend(_apple.describe(t, body))
+    if 0x01 in types:
+        # iOS only advertises an app's own 128-bit service UUID in the clear
+        # while that app is in the foreground; in the background it becomes a
+        # bit in the overflow area. Verified on a test iPhone (iOS 27.3.1):
+        # the UUID appeared after each unlock back into the app (3 times) and
+        # was gone after each lock (3 times), never while locked.
+        vendor = sorted(u for u in service_uuids(ctx) if len(u) == 36)
+        if vendor:
+            ctx["intel"].append(f"APP IN FOREGROUND: {vendor[0]} (PHONE UNLOCKED)")
     if 0x05 not in types:
         while "ACTIVE: AIRDROP" in ctx["intel"]:
             ctx["intel"].remove("ACTIVE: AIRDROP")

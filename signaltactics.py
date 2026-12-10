@@ -108,7 +108,10 @@ def apply_mobile_data(addr, tags):
         if len(CELL_SEEN) > MAX_CELL_SEEN:
             CELL_SEEN.clear()
         CELL_SEEN.add(addr)
-    elif addr in CELL_SEEN and "WI-FI: ON" in tags and "MOBILE DATA: OFF" not in tags:
+    elif (addr in CELL_SEEN and "WI-FI: ON" in tags and "MOBILE DATA: OFF" not in tags
+          and not any(t.startswith("HANDOFF:") for t in tags)):
+        # A Handoff message next to Nearby Info leaves no room for the extra
+        # byte, so iOS clears the flag there: say nothing rather than OFF.
         tags.append("MOBILE DATA: OFF")
     return tags
 
