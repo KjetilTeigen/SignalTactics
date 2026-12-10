@@ -1103,8 +1103,6 @@ def apple_continuity(ctx):
         if vendor:
             app = _apple.APP_UUIDS.get(vendor[0], vendor[0])
             ctx["intel"].append(f"APP IN FOREGROUND: {app.upper()} (PHONE UNLOCKED)")
-            ctx["intel"][:] = [t for t in ctx["intel"]
-                               if not t.startswith(f"APP IN BACKGROUND: {app.upper()} ")]
     if 0x05 not in types:
         while "ACTIVE: AIRDROP" in ctx["intel"]:
             ctx["intel"].remove("ACTIVE: AIRDROP")

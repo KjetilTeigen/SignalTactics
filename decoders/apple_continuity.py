@@ -51,10 +51,6 @@ NEARBY_ACTIONS = {
 APP_UUIDS = {
     "3E1D50CD-7E3E-427D-8E1C-B78AA87FE624": "Spotify",
 }
-# Overflow-area bit -> app. A bit is a hash, so another app can share it.
-APP_OVERFLOW_BITS = {
-    96: "Spotify",
-}
 
 # Proximity Pairing (0x07) model IDs. Only entries confirmed by a published
 # source are named; any other ID is shown as hex.
@@ -117,9 +113,8 @@ def describe(t, body):
         bits = [n for n in range(128) if body[n // 8] & (0x80 >> (n % 8))]
         if bits:
             tags.append("OVERFLOW AREA (BACKGROUND APPS): BIT " + ", ".join(str(n) for n in bits))
-            for n in bits:
-                if n in APP_OVERFLOW_BITS:
-                    tags.append(f"APP IN BACKGROUND: {APP_OVERFLOW_BITS[n].upper()} (LIKELY)")
+            # No app name from a bit: bits are shared hashes, so a name would be
+            # a guess. Apps are only named from their full service UUID.
     elif t == 0x0C and len(body) >= 4:
         # clipboard flag (1), IV / sequence number (2), auth tag (1), encrypted (10).
         # The sequence number is little endian: on a test iPhone its low byte
