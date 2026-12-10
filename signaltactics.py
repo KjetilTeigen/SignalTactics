@@ -115,6 +115,37 @@ def apply_mobile_data(addr, tags):
         tags.append("MOBILE DATA: OFF")
     return tags
 
+# Lock state, learned per phone. Nearby Info status bit 0x08 flips on every
+# lock and unlock, but which value means "unlocked" changes each time the
+# phone rotates its keys (seen on a test iPhone over 4 key periods). An app
+# that shows its own service UUID is in the foreground, so the phone is
+# unlocked; the Handoff + Nearby Info burst sent just before it carries the
+# unlocked value. That calibrates the bit until the 3-byte tag changes.
+LOCK_CAL = {}      # addr -> (tag, unlocked value of bit 0x08)
+LAST_NI = {}       # addr -> (time, tag, status, sent with Handoff)
+LOCK_CAL_WINDOW_S = 3.0
+_NI_RAW = re.compile(r"NEARBY INFO RAW: STATUS ([0-9A-F]{2}) FLAGS [0-9A-F]{2} TAG ([0-9A-F]{6})")
+
+def apply_lock_state(addr, tags, now=None):
+    """Add PHONE: LOCKED / PHONE: UNLOCKED in place when it is known."""
+    now = time.time() if now is None else now
+    if len(LAST_NI) > MAX_CELL_SEEN:
+        LAST_NI.clear(); LOCK_CAL.clear()
+    m = next((r for r in map(_NI_RAW.match, tags) if r), None)
+    if m:
+        status, tag = int(m.group(1), 16), m.group(2)
+        LAST_NI[addr] = (now, tag, status, any(t.startswith("HANDOFF:") for t in tags))
+        cal = LOCK_CAL.get(addr)
+        if cal and cal[0] == tag:
+            tags.append("PHONE: UNLOCKED" if (status & 0x08) == cal[1] else "PHONE: LOCKED")
+    if any(t.startswith("APP IN FOREGROUND:") for t in tags):
+        last = LAST_NI.get(addr)
+        if last and last[3] and 0 <= now - last[0] <= LOCK_CAL_WINDOW_S:
+            LOCK_CAL[addr] = (last[1], last[2] & 0x08)
+        if "PHONE: UNLOCKED" not in tags:
+            tags.append("PHONE: UNLOCKED")
+    return tags
+
 def mobile_state_of(tags):
     return next((t for t in tags if t.startswith("MOBILE DATA: ")), "")
 
@@ -275,7 +306,7 @@ def master_telemetry_callback(device, adv):
         # Keep only what Deep Interrogate added (GATT reads); every other tag is
         # replaced by this packet's, so an old state never lingers next to the new one.
         saved_gatt_intel = [tag for tag in dev.get("intel", []) if tag.startswith(KEEP_TAG_PREFIXES)]
-        dev["intel"] = apply_mobile_data(addr, list(set(intel_tags + saved_gatt_intel)))
+        dev["intel"] = apply_lock_state(addr, apply_mobile_data(addr, list(set(intel_tags + saved_gatt_intel))))
     
     dev["velocity"] = round(smooth_rssi - old_rssi, 2)
     dev["rssi"] = round(smooth_rssi, 1)
@@ -293,13 +324,14 @@ def master_telemetry_callback(device, adv):
         if _prev_state and _prev_state != _state_tag:
             log_event(addr, _dname, "state", f"{_dname}: {short_state(_prev_state)} -> {short_state(_state_tag)}")
         dev["_state_tag"] = _state_tag
-    # Mobile data is a second, independent state next to Wi-Fi.
-    _cell = mobile_state_of(dev.get("intel", []))
-    if _cell:
-        _prev_cell = dev.get("_cell_state", "")
-        if _prev_cell and _prev_cell != _cell:
-            log_event(addr, _dname, "state", f"{_dname}: {_prev_cell} -> {_cell}")
-        dev["_cell_state"] = _cell
+    # Mobile data and the learned lock state are independent states next to Wi-Fi.
+    for _prefix, _key in (("MOBILE DATA: ", "_cell_state"), ("PHONE: ", "_lock_state")):
+        _now_tag = next((t for t in dev.get("intel", []) if t.startswith(_prefix)), "")
+        if _now_tag:
+            _prev_tag = dev.get(_key, "")
+            if _prev_tag and _prev_tag != _now_tag:
+                log_event(addr, _dname, "state", f"{_dname}: {_prev_tag} -> {_now_tag}")
+            dev[_key] = _now_tag
 
     _near = dev.get("distance", 9999) <= APP_CONFIG.get("alert_threshold", 0.1)
     if _near and not dev.get("_near", False):
@@ -1258,7 +1290,9 @@ def _redecode_record(rec):
     rec["icon"] = ctx.get("icon") or rec.get("icon", "")
     rec["ble_class"] = ctx.get("ble_class") or rec.get("ble_class", "")
     seen = set()
-    rec["intel"] = apply_mobile_data(rec.get("mac"), [t for t in ctx.get("intel", []) if not (t in seen or seen.add(t))])
+    rec["intel"] = apply_lock_state(rec.get("mac"), apply_mobile_data(
+        rec.get("mac"), [t for t in ctx.get("intel", []) if not (t in seen or seen.add(t))]),
+        rec.get("_cap_t"))
     # Name the vendor from the Bluetooth company ID when the address gave none.
     vendor = (rec.get("vendor") or "").lower()
     if not vendor or any(w in vendor for w in _ANON_VENDOR_WORDS):
@@ -1352,7 +1386,7 @@ async def _replay_seek(r, fraction):
     target = r["start"] + fraction * (r["end"] - r["start"])
     await _stop_replay_task()
     SHARED_DEVICES.clear()
-    CELL_SEEN.clear()
+    CELL_SEEN.clear(); LOCK_CAL.clear(); LAST_NI.clear()
     REPLAY_SESSION += 1
     r["index"] = 0
     r["done"] = False
@@ -1379,7 +1413,7 @@ async def _end_replay(restart=True):
     REPLAY = None
     REPLAY_SESSION += 1
     SHARED_DEVICES.clear()
-    CELL_SEEN.clear()
+    CELL_SEEN.clear(); LOCK_CAL.clear(); LAST_NI.clear()
     if restart:
         APP_CONFIG["engine_mode"] = pre if pre in ("LIVE", "GHOST") else "LIVE"
         await start_scanners()
@@ -1448,7 +1482,7 @@ async def handle_import(request):
         APP_CONFIG["engine_mode"] = "REPLAY"
         SYSTEM_STATUS = f"REPLAYING: {filename}"
         SHARED_DEVICES.clear()
-        CELL_SEEN.clear()
+        CELL_SEEN.clear(); LOCK_CAL.clear(); LAST_NI.clear()
         REPLAY_SESSION += 1
         REPLAY = {
             "file": filename, "lines": lines, "n": len(lines), "index": 0,
