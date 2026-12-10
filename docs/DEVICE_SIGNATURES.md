@@ -116,10 +116,30 @@ gets a family from what the device itself decoded, and keeps it:
 | Seen | Shown as | Note |
 | :--- | :--- | :--- |
 | `MOBILE DATA: ON` | `iPhone` | a cellular iPad would match too; they are rare |
+| Nearby Info status with both bits `0x30` set | `iPhone` | every iPhone so far, no iPad, Mac or Apple TV (see below) |
 | learned lock state or an app on screen | `iPhone / iPad` | both behave the same so far |
+| no iPhone status bits, data flag `0x01` set, never mobile data | `Mac` | one Mac so far (two key periods); no iPad or Apple TV set `0x01` |
 | AirPlay Target, 8-byte form, flags `0x13` | `Mac / Apple TV` | sent alike by a MacBook Pro and an Apple TV |
 
 Apple Watch keeps its own states. Anything else stays `Apple Device`.
+
+Nearby Info status byte by device, checked against Deep Interrogate model
+numbers (bits `0x30` mark the iPhones; bit `0x08` is the lock bit described
+below, its meaning learned per device):
+
+| Device | Status values seen | Flags seen | Tx power seen (dBm) |
+| :--- | :--- | :--- | :--- |
+| iPhone (3 or more devices) | `33` `3B` `3E` `30` `7F` | `1C` `1D` `1E` `1F` | 0, 7, 8, 12 |
+| iPad | `06` `4E` `42` `0D` | `1C` | 3, 17 |
+| Mac | `0E` `08` | `1D` | 2 |
+| Apple TV | `03` | `14` | 12 |
+
+Data flag `0x01` (extra byte) appears on iPhones and Macs alike, so it only
+points to a Mac once the status bits rule out an iPhone; a Mac has no
+cellular and never sets the mobile-data flag `0x02`. Tx power varies too much
+to name a family. A stronger family replaces a weaker one on the same row
+(iPhone over Mac or iPhone / iPad, those over Mac / Apple TV), never the
+reverse.
 
 **Identity from Deep Interrogate.** iPhone, iPad and Apple TV answer the
 standard GATT Device Information Model Number without pairing, with Apple's

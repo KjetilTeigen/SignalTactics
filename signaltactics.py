@@ -48,7 +48,7 @@ from st_phone_state import (apply_mobile_data, apply_lock_state, track_app_uuids
                             airplay_key, airplay_shared,
                             reset as reset_phone_state)
 from st_winrt import single_packet as winrt_single_packet
-from decoders.apple_continuity import APP_UUIDS, gatt_identity, airplay_identity, family_hint
+from decoders.apple_continuity import APP_UUIDS, gatt_identity, airplay_identity, family_hint, FAMILY_RANK
 import decoders.registry as decoder_registry
 import decoders.passive as decoders_passive
 
@@ -300,7 +300,7 @@ def master_telemetry_callback(device, adv):
         if _link:
             dev["intel"].append(_link)
         _fam = family_hint(dev["intel"])
-        if _fam and not (dev.get("family") == "iPhone" and _fam == "iPhone / iPad"):
+        if _fam and FAMILY_RANK.get(_fam, 0) > FAMILY_RANK.get(dev.get("family"), 0):
             dev["family"] = _fam
         _succ = dev.get("successor")
         if _succ and rssi > -127 and airplay_key(dev["intel"]):
