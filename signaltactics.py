@@ -307,6 +307,7 @@ def master_telemetry_callback(device, adv):
         _active = frozenset(_last)
         _prev_u = dev.get("_fg_uuids")
         if _prev_u is not None and _active != _prev_u:
+            dev["_app_switches"] = dev.get("_app_switches", 0) + 1
             _added = sorted(_active - _prev_u)
             if _added:
                 _app = APP_UUIDS_UP.get(_added[0], f"UNKNOWN APP ({_added[0][:8]})")
@@ -1046,6 +1047,7 @@ def device_payload(mac, dev):
         "uuid_names": g("uuid_names", ""), "intel": g("intel", []), "gatt_data": g("gatt_data", []),
         "capSeen": g("_cap_t"),   # replay only: when the capture last heard the device
         "appSwitch": g("_app_switch_at"),   # epoch s of the last foreground app UUID change
+        "appSwitches": g("_app_switches", 0),   # count of foreground app UUID changes this session
     }
 
 
