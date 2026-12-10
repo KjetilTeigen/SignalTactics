@@ -34,5 +34,6 @@ Thumbs.db
 .vscode/
 *.swp
 
-# ---- Local assistant output ----
+# ---- Local tools and output, not part of the repo ----
+local/
 Claude outputs/

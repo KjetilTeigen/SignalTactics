@@ -8,8 +8,7 @@ Two Apple Nearby Info states cannot be read from one packet alone:
   PHONE: UNLOCKED    per phone and per key period
 
 Both functions take the decoded tags of one packet and add the state tag in
-place. Pure Python, standard library only, so the scanner and the offline
-checker (lock_check.py) run exactly the same logic.
+place. Pure Python, standard library only.
 """
 import re
 import time
