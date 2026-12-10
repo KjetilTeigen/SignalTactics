@@ -564,6 +564,11 @@ def decode(device, adv, addr, shared_devices):
             "addr": addr, "name": best_name, "vendor": vendor_name,
             "mfg_hex": mfg_hex, "svc_data_hex": svc_data_hex,
             "uuid_names": uuid_names, "service_uuids": combined_uuids,
+            # BlueZ keeps every UUID a device has ever sent in its D-Bus
+            # "UUIDs" property (and Bleak passes that list as the packet's
+            # UUIDs), so on the BlueZ path a UUID may be old. GHOST and macOS
+            # deliver the UUIDs of this one packet.
+            "uuids_cached": "Adapter" in dbus_props,
             "service_count": services_count,
             "ble_class": ble_class, "icon": icon,
             "detected_type": detected_type, "intel": intel_tags,
@@ -1093,12 +1098,15 @@ def apple_continuity(ctx):
     ctx["intel"].append("APPLE: " + " + ".join(names))
     for t, body in msgs:
         ctx["intel"].extend(_apple.describe(t, body))
-    if 0x01 in types:
+    if 0x01 in types and not ctx.get("uuids_cached"):
         # iOS only advertises an app's own 128-bit service UUID in the clear
         # while that app is in the foreground; in the background it becomes a
         # bit in the overflow area. Verified on a test iPhone (iOS 27.3.1):
         # the UUID appeared after each unlock back into the app (3 times) and
         # was gone after each lock (3 times), never while locked.
+        # Needs this packet's own UUIDs: on the BlueZ path the list is a cache
+        # that still holds the UUID after the app has left the screen, which
+        # would read as unlocked while the phone is locked. GHOST mode works.
         vendor = sorted(u for u in service_uuids(ctx) if len(u) == 36)
         if vendor:
             app = _apple.APP_UUIDS.get(vendor[0], vendor[0])

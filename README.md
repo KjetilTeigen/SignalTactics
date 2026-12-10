@@ -92,6 +92,7 @@ Every new state machine makes the state table longer, and that is where you come
 | `st_classic.py` | Bluetooth Classic inquiry for macOS (IOBluetooth) and Windows (Win32 Bluetooth API), plus the Class of Device decoder shared by all platforms. |
 | `ble_interrogator.py` | Standalone cross-platform GATT deep enumerator + live stream wiretapper. Exports a JSON profile per target. |
 | `raw_ble.py` | 12-second one-shot snapshot dumper (Classic + BLE on Linux, BLE on macOS and Windows). The quickest way to grab a raw capture. |
+| `lock_check.py` | Checks the learned iPhone lock state against a marked recording: every reading against every lock/unlock mark, and the bit polarity per key period. Standard library only. |
 | `record_device.py` | **The state recorder (CLI).** Record one device while you change it (on, off, worn, open...), label each change, and get a byte-by-byte analysis: state bytes, event counters, flag bits, noise, plus a drafted decoder. Also in the web UI as RECORD STATES. |
 | `st_recorder.py` | The recorder and analyzer engine shared by the CLI and the web UI. |
 | `hex_diff_analyzer.py` | Live byte-by-byte viewer of a device's advertisements, for watching rather than recording. |
