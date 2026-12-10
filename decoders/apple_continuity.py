@@ -27,6 +27,10 @@ Credits
     - Deep Interrogate: iPhone, iPad and Apple TV answer the standard GATT
       Device Information Model Number (iPhone17,2, iPad13,4, AppleTV14,1)
       without pairing, which names the device family with certainty
+    - AirPlay Target: the 8-byte form (flags 0x13, port 7000, followed by
+      type 0x16) is sent by both an Apple TV and a MacBook Pro, so the
+      message alone does not tell them apart; a 6-byte form (flags 0x02,
+      no port) exists too
     - Advertised Tx power is not fixed per device: one iPad sent 17 dBm and
       later 3 dBm, so it does not identify a model
 """
@@ -170,6 +174,7 @@ def describe(t, body):
             p = int.from_bytes(body[6:8], "big")
             port = f":{p}" if p == AIRPLAY_PORT else ""
         tags.append(f"AIRPLAY TARGET: {ip}{port}")
+        tags.append(f"AIRPLAY RAW: FLAGS {body[0]:02X} SEED {body[1]:02X} LEN {len(body)}")
     elif t == 0x0F and len(body) >= 2:
         name = NEARBY_ACTIONS.get(body[1])
         tags.append(f"NEARBY ACTION: {name}" if name else f"NEARBY ACTION: TYPE 0x{body[1]:02X}")

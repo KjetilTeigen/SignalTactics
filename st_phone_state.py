@@ -157,6 +157,29 @@ def is_app_name(dev, name):
     return bool(name) and name in dev.get("_app_names", [])
 
 
+# Quick Share (0xFEF3) advertisement hash: it stays the same when an Android
+# phone rotates its address, so a second address with the same hash is
+# linked to the first one. The tag states the shared hash, nothing more.
+NEARBY_HASH_OWNER = {}
+NEARBY_HASH_HOLD_S = 900
+
+
+def link_nearby_hash(addr, tags, now, last_seen):
+    """'SAME NEARBY HASH AS <addr>' when another live address sent this hash.
+
+    last_seen(addr) gives that address's last-seen time, or None if gone.
+    """
+    h = next((t[len("NEARBY ADV HASH: "):] for t in tags if t.startswith("NEARBY ADV HASH: ")), None)
+    if not h:
+        return None
+    owner = NEARBY_HASH_OWNER.get(h)
+    seen = last_seen(owner) if owner and owner != addr else None
+    if seen is not None and now - seen <= NEARBY_HASH_HOLD_S:
+        return f"SAME NEARBY HASH AS {owner}"
+    NEARBY_HASH_OWNER[h] = addr
+    return None
+
+
 def reset():
     """Forget everything learned (new capture, seek, replay end)."""
-    CELL_SEEN.clear(); LOCK_CAL.clear(); LAST_NI.clear()
+    CELL_SEEN.clear(); LOCK_CAL.clear(); LAST_NI.clear(); NEARBY_HASH_OWNER.clear()

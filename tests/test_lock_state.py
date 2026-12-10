@@ -115,6 +115,25 @@ class AppNameTests(unittest.TestCase):
         self.assertFalse(phone.is_app_name(dev, "Speaker"))
 
 
+class NearbyHashLinkTests(unittest.TestCase):
+    def setUp(self):
+        phone.reset()
+
+    def test_second_address_with_same_hash_is_linked(self):
+        seen = {"AA:00:00:00:00:01": 100.0}
+        tags = ["NEARBY ADV HASH: 376C7117"]
+        self.assertIsNone(phone.link_nearby_hash("AA:00:00:00:00:01", tags, 100.0, seen.get))
+        self.assertEqual(phone.link_nearby_hash("AA:00:00:00:00:02", tags, 160.0, seen.get),
+                         "SAME NEARBY HASH AS AA:00:00:00:00:01")
+        self.assertIsNone(phone.link_nearby_hash("AA:00:00:00:00:01", tags, 161.0, seen.get))
+
+    def test_gone_owner_hands_the_hash_over(self):
+        tags = ["NEARBY ADV HASH: 376C7117"]
+        phone.link_nearby_hash("AA:00:00:00:00:01", tags, 100.0, {}.get)
+        self.assertIsNone(phone.link_nearby_hash("AA:00:00:00:00:02", tags, 2000.0, {"AA:00:00:00:00:01": 100.0}.get))
+        self.assertIsNone(phone.link_nearby_hash("AA:00:00:00:00:03", ["NEARBY V2: 1 SLOT(S)"], 2000.0, {}.get))
+
+
 class ForegroundRuleTests(unittest.TestCase):
     def test_per_packet_uuid_means_foreground(self):
         self.assertIn(FOREGROUND, decode(OVERFLOW, [SPOTIFY]))

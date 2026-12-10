@@ -44,7 +44,7 @@ from st_utils import KalmanFilter, calc_dist, parse_uuids, parse_cod
 import st_classic
 import st_recorder
 from st_phone_state import (apply_mobile_data, apply_lock_state, track_app_uuids, update_shown_states,
-                            note_app_name, is_app_name, reset as reset_phone_state)
+                            note_app_name, is_app_name, link_nearby_hash, reset as reset_phone_state)
 from st_winrt import single_packet as winrt_single_packet
 from decoders.apple_continuity import APP_UUIDS, gatt_identity, airplay_identity
 import decoders.registry as decoder_registry
@@ -289,6 +289,10 @@ def master_telemetry_callback(device, adv):
         # replaced by this packet's, so an old state never lingers next to the new one.
         saved_gatt_intel = [tag for tag in dev.get("intel", []) if tag.startswith(KEEP_TAG_PREFIXES)]
         dev["intel"] = apply_lock_state(addr, apply_mobile_data(addr, list(set(intel_tags + saved_gatt_intel))))
+        _link = link_nearby_hash(addr, dev["intel"], time.time(),
+                                 lambda a: (SHARED_DEVICES.get(a) or {}).get("last_seen"))
+        if _link:
+            dev["intel"].append(_link)
     
     dev["velocity"] = round(smooth_rssi - old_rssi, 2)
     dev["rssi"] = round(smooth_rssi, 1)

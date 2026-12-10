@@ -55,13 +55,21 @@ re-checked on an iPhone with iOS 27.3.1 by toggling one thing at a time.
 | `01` | Overflow area | which background-app bits are set (see below) |
 | `05` | AirDrop | presence |
 | `07` | Proximity Pairing (AirPods / Beats) | model and battery when not encrypted |
-| `09` | AirPlay Target | IPv4 address, port 7000 |
+| `09` | AirPlay Target | IPv4 address, port, flags and seed (raw) |
 | `0C` | Handoff | sequence number (steps on app switches, lock and unlock) |
 | `0F` | Nearby Action | action type, including `0x33` Share sheet / AirDrop ready |
 | `10` | Nearby Info | Wi-Fi, mobile data, lock state (learned) |
 | `12` | Find My | separated-mode beacon vs. short owner form |
 | `16` | undocumented | shown raw; 8 bytes, first byte `00`, also sent next to AirPlay Target |
 | `1C` | undocumented | shown raw; 9 bytes, first byte `29` |
+
+**AirPlay Target details.** Body: flags (1 byte), seed (1 byte), the
+receiver's IPv4 address (4 bytes) and, in the 8-byte form, its AirPlay port
+(2 bytes, big endian, 7000). An Apple TV and a MacBook Pro both send the
+8-byte form with flags `0x13`, each followed by type `0x16`, so the message
+does not tell them apart; the seed differs per device. A 6-byte form with
+flags `0x02` and no port is sent by other receivers. Flags and seed are shown
+raw (`AIRPLAY RAW`) until marked recordings explain them.
 
 **Nearby Info details.** With the 3-byte tag present (data flag `0x10`), data
 flags `0x02` and `0x01` each add one byte after the tag, shown raw as
@@ -196,6 +204,22 @@ twice with marks). The payload stayed byte-identical across an address change,
 so it links the rotating addresses of one device.
 
 ---
+
+## Google Quick Share and 0xFCF1 (Android)
+
+**Quick Share (service data 0xFEF3).** Android phones, Chromebooks and PCs
+that are visible for Quick Share send the Nearby BLE v2 header (published in
+google/nearby): a version and slot-count byte, a 10-byte service Bloom
+filter, a 4-byte advertisement hash and an optional PSM, then encrypted
+endpoint data. The hash does not change when the device rotates its address,
+so a second address sending a hash that a live address already sent gets the
+tag `SAME NEARBY HASH AS <address>`. The tag states the shared hash; it does
+not merge the rows.
+
+**Google 0xFCF1 (service data).** A type byte (`04` in every sample so far)
+followed by about 19 rotating bytes, not decoded. A Deep Interrogate of one
+such advertiser showed an Android phone; the type does not claim a device
+class for the others.
 
 ## Meta / Oculus Quest
 
