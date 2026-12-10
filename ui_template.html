@@ -151,6 +151,8 @@
         .rp-row button, .rp-row select { width: auto; flex: 1; margin: 0; }
         .rp-row button { background: #5cd65c; border-color: #5cd65c; color: #0b0e14; }
         td.state-cell .intel-badge { margin-top: 0; }
+        td.state-cell .intel-badge { display: block; width: fit-content; margin: 0 0 4px 0; }
+        .intel-badge.raw { font-size: 0.66rem; opacity: 0.6; border-style: dashed; }
         th { border-bottom: none; box-shadow: inset 0 -1px 0 var(--border); }
         .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
         .radar-zoom { position: absolute; top: 16px; left: 16px; z-index: 20; display: flex; align-items: center; gap: 6px; background: rgba(13,17,23,0.72); backdrop-filter: blur(4px); padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
@@ -1007,6 +1009,7 @@
         // asleep / off / not worn = grey, worth a look = red. Everything else is plain info.
         function stateKind(tag) {
             const t = String(tag).toUpperCase();
+            if (/^(APPLE|ACTIVE|NEARBY INFO RAW|OVERFLOW AREA|APP RUNNING):/.test(t)) return '';   // message lists and raw fields are never a state
             if (/OFFLINE BEACON|FLIPPER ZERO/.test(t)) return 'alert';
             if (/DEEP SLEEP|DEEP STANDBY|OFF WRIST|OFF FACE|\bLOCKED\b|ASLEEP|REMOVED|WI-FI: OFF|MOBILE DATA: OFF/.test(t)) return 'off';
             if (/STANDBY|IDLE|ART MODE|BACKGROUND/.test(t)) return 'standby';
@@ -1026,15 +1029,37 @@
             const [sys, ...id] = key.split(' ');
             return `${sys.charAt(0) + sys.slice(1).toLowerCase()} mesh ${id.join(' ')} (candidate ID)`;
         }
+        // Fixed order so badges never swap places between refreshes (the server
+        // sends tags as a set): what the user is doing first, then radios.
+        const STATE_ORDER = [/^APP IN FOREGROUND/, /^STATUS:/, /^POWER:/, /^MGMT:/, /^WI-FI:/, /^MOBILE DATA:/];
+        // Technical fields: kept, but shown small and last, and only on the
+        // locked target or with details on.
+        const RAW_TAG = /^(APPLE:|ACTIVE: NEARBY INFO|NEARBY INFO RAW|OVERFLOW AREA|HANDOFF:|PLEJD RAW|NEARBY ADV HASH|NEARBY DATA|NEARBY V2|FCF1 TYPE|FIND MY: STATUS)/;
+        function rank(tag, order) {
+            const i = order.findIndex(r => r.test(tag));
+            return i < 0 ? order.length : i;
+        }
+        function byRank(order) {
+            return (a, b) => (rank(a, order) - rank(b, order)) || (a < b ? -1 : a > b ? 1 : 0);
+        }
         function deviceTags(dv) {
             const tags = (dv.intel || []).slice();
             if (dv.state && !tags.includes(dv.state)) tags.unshift(dv.state);   // last known state survives quiet packets
-            const states = tags.filter(t => stateKind(t)), info = tags.filter(t => !stateKind(t));
-            return { states, info };
+            const states = tags.filter(t => stateKind(t)).sort(byRank(STATE_ORDER));
+            const rest = tags.filter(t => !stateKind(t)).sort();
+            return { states, info: rest.filter(t => !RAW_TAG.test(t)), raw: rest.filter(t => RAW_TAG.test(t)) };
+        }
+        // Short display text; the full tag stays in the tooltip and in search.
+        function shortTag(tag) {
+            let m = /^APP IN FOREGROUND: (.+) \(PHONE UNLOCKED\)$/.exec(tag);
+            if (m) return 'UNLOCKED \u00b7 ' + m[1];
+            if (tag === 'WI-FI: OFF / DISCONNECTED') return 'WI-FI: OFF';
+            return tag;
         }
         function badge(tag) {
-            const k = stateKind(tag);
-            return `<span class="intel-badge${k ? ' st st-' + k : ''}">${escEvent(tag)}</span>`;
+            const k = stateKind(tag), txt = shortTag(tag);
+            const raw = !k && RAW_TAG.test(tag);
+            return `<span class="intel-badge${k ? ' st st-' + k : ''}${raw ? ' raw' : ''}"${txt !== tag ? ` title="${escEvent(tag)}"` : ''}>${escEvent(txt)}</span>`;
         }
 
         function rowHTML(dv, nowS) {
@@ -1054,7 +1079,7 @@
             const sigCol = dv.rssi > -60 ? 'var(--green)' : dv.rssi > -80 ? '#f2e05a' : '#e06c72';
             const tg = deviceTags(dv);
             const stateB = tg.states.map(badge).join('');
-            const infoB = tg.info.map(badge).join('');
+            const infoB = tg.info.map(badge).join('') + ((showDetails || isT) ? tg.raw.map(badge).join('') : '');
             const intel = stateB + infoB;
             const vel = dv.velocity || 0;
             const details = (showDetails || isT) ? detailTags(dv) : '';

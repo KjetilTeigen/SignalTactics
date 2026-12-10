@@ -1068,7 +1068,6 @@ _APPLE_LABELS = {   # most specific first: the first matching type sets the labe
     0x0E: "Apple Instant Hotspot",
     0x0F: "Apple Nearby Action",
     0x0C: "Apple Device (Handoff)",
-    0x01: "Apple Device (background app advertising)",
 }
 
 
@@ -1118,6 +1117,8 @@ def apple_continuity(ctx):
                                         "Apple AirTag / Accessory", "Apple iOS/Mac Device") \
                 or str(ctx.get("detected_type") or "").startswith("Apple Device (Class"):
             ctx["detected_type"] = "Apple Find My Device"
+    if ctx.get("detected_type") == "Apple Device (background app advertising)":
+        ctx["detected_type"] = "Apple Device"   # older label for the overflow area
     label = next((_APPLE_LABELS[t] for t in types if t in _APPLE_LABELS), None)
     if label and ctx.get("detected_type") in ("", None, "Apple AirDrop", "Apple Device",
                                               "Apple iOS/Mac Device"):
