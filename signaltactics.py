@@ -28,6 +28,7 @@ except ImportError:
         return {"label": "HEX", "formatted": f"HEX: {raw_bytes.hex().upper()}", "promote_to_intel": False}
 
 IS_LINUX = platform.system() == "Linux"
+IS_WINDOWS = platform.system() == "Windows"
 
 
 # --- Config, helpers, vendor DB, and the decoder registry are split into modules ---
@@ -42,7 +43,8 @@ from st_vendor import load_oui, download_oui, get_vendor
 from st_utils import KalmanFilter, calc_dist, parse_uuids, parse_cod
 import st_classic
 import st_recorder
-from st_phone_state import apply_mobile_data, apply_lock_state, reset as reset_phone_state
+from st_phone_state import apply_mobile_data, apply_lock_state, track_app_uuids, reset as reset_phone_state
+from st_winrt import single_packet as winrt_single_packet
 from decoders.apple_continuity import APP_UUIDS
 import decoders.registry as decoder_registry
 import decoders.passive as decoders_passive
@@ -80,8 +82,8 @@ WATCHLIST = (
 )
 WATCH_REAPPEAR_S = 600
 WATCH_SEEN = {}     # address -> last time it was seen with a watchlist tag
-APP_UUID_HOLD_S = 6     # a foreground app UUID counts as present this long after its last advert
 APP_UUIDS_UP = {k.upper(): v for k, v in APP_UUIDS.items()}
+STICKY_STATE_S = 10   # how long a lock / mobile-data reading stays on the row
 
 
 def check_watchlist(addr, dev):
@@ -144,6 +146,11 @@ def master_telemetry_callback(device, adv):
     # as the scanners wind down. Replay writes SHARED_DEVICES directly.
     if APP_CONFIG.get("engine_mode") == "REPLAY":
         return
+    # Windows: Bleak merges each advert with its scan response, and the scan
+    # response's manufacturer data overwrites the advert's (Apple Nearby Info
+    # lost behind the overflow area). Use the packet that just arrived.
+    if IS_WINDOWS:
+        adv = winrt_single_packet(adv)
     # 1. Capture basic telemetry
     addr = device.address
     rec = ACTIVE_RECORDING
@@ -289,34 +296,16 @@ def master_telemetry_callback(device, adv):
             if _prev_tag and _prev_tag != _now_tag:
                 log_event(addr, _dname, "state", f"{_dname}: {_prev_tag} -> {_now_tag}")
             dev[_key] = _now_tag
+            dev[_key + "_t"] = time.time()
 
-    # Foreground app UUID change (Apple): an iOS app on screen advertises its
-    # own 128-bit service UUID, so a change in the set of vendor UUIDs marks an
-    # app switch, a passive cue for app tours. iOS interleaves adverts that
-    # carry the UUID with Nearby Info adverts that do not, so a UUID counts as
-    # present until it has been absent for APP_UUID_HOLD_S (no per-packet flap).
-    # The BlueZ path keeps a cumulative UUID cache, so it is skipped.
-    if "Apple" in (vendor_name or "") and "Adapter" not in dbus_props:
-        _now = time.time()
-        _last = dev.setdefault("_uuid_last", {})
-        for _u in (adv.service_uuids or []):
-            if len(_u) == 36:
-                _last[_u.upper()] = _now
-        for _u in [k for k, t in _last.items() if _now - t > APP_UUID_HOLD_S]:
-            del _last[_u]
-        _active = frozenset(_last)
-        _prev_u = dev.get("_fg_uuids")
-        if _prev_u is not None and _active != _prev_u:
-            dev["_app_switches"] = dev.get("_app_switches", 0) + 1
-            _added = sorted(_active - _prev_u)
-            if _added:
-                _app = APP_UUIDS_UP.get(_added[0], f"UNKNOWN APP ({_added[0][:8]})")
-                log_event(addr, _dname, "appuuid", f"{_dname}: app on screen -> {_app}")
-                dev["_app_switch_at"] = _now
-            elif not _active:
-                log_event(addr, _dname, "appuuid", f"{_dname}: app left screen")
-                dev["_app_switch_at"] = _now
-        dev["_fg_uuids"] = _active
+    # Foreground app UUID change (Apple). Keyed on Apple's company ID: an
+    # iPhone uses a random address, so its OUI vendor is never "Apple". The
+    # BlueZ path is skipped because its UUID list is a cumulative cache.
+    if (0x004C in (adv.manufacturer_data or {}) or str(dev.get("dtype", "")).startswith("Apple")) \
+            and "Adapter" not in dbus_props:
+        _txt = track_app_uuids(dev, adv.service_uuids, time.time(), APP_UUIDS_UP)
+        if _txt:
+            log_event(addr, _dname, "appuuid", f"{_dname}: {_txt}")
 
     _near = dev.get("distance", 9999) <= APP_CONFIG.get("alert_threshold", 0.1)
     if _near and not dev.get("_near", False):
@@ -1048,6 +1037,10 @@ def device_payload(mac, dev):
         "capSeen": g("_cap_t"),   # replay only: when the capture last heard the device
         "appSwitch": g("_app_switch_at"),   # epoch s of the last foreground app UUID change
         "appSwitches": g("_app_switches", 0),   # count of foreground app UUID changes this session
+        # Last lock / mobile-data reading, kept for STICKY_STATE_S. These live
+        # only on Nearby Info packets, which iOS interleaves with other packets.
+        "sticky": [g(k) for k in ("_lock_state", "_cell_state")
+                   if g(k) and time.time() - g(k + "_t", 0) <= STICKY_STATE_S],
     }
 
 

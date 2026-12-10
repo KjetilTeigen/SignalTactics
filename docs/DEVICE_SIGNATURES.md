@@ -103,6 +103,15 @@ BlueZ keeps every UUID a device has sent in a cached list. On that path the
 scanner therefore never reports an app in the foreground and never learns
 the lock state.
 
+On Windows (LIVE), Bleak merges each device's latest advertisement with its
+latest scan response, and for the same company ID the scan response's
+manufacturer data overwrites the advertisement's. An iPhone sends Nearby Info
+in the advertisement and the overflow area plus the app UUID in the scan
+response, so the merged view loses Nearby Info. The scanner rebuilds the data
+of the one packet that just arrived when both carry the same company ID
+(`st_winrt.py`), which restores the lock state, Wi-Fi and mobile data on
+Windows.
+
 Not visible in Nearby Info on iOS 27: screen on/off, Personal Hotspot,
 headphones connecting, which non-Bluetooth app is open.
 
