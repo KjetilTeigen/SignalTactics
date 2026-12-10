@@ -64,7 +64,15 @@ def download_oui():
         OUI_DB.update(CUSTOM_HVT_OUIS)
 
 
+ANONYMOUS = "Anonymous advertiser (no address)"
+
+
 def get_vendor(mac, addr_type="public"):
+    # Windows reports address 0 for an advertisement sent without an address
+    # (Bluetooth 5 anonymous advertising); the IEEE prefix 00:00:00 would
+    # otherwise name it "XEROX CORPORATION".
+    if mac.replace(":", "").replace("-", "").strip("0") == "":
+        return ANONYMOUS
     if mac.upper() in KNOWN_IDENTITIES:
         return KNOWN_IDENTITIES[mac.upper()]
     

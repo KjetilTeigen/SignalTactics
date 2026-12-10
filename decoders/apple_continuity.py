@@ -147,11 +147,22 @@ def describe(t, body):
         # (twice each), but stayed 0x7C while a video app was open, so it is
         # not labelled until its meaning is pinned down.
         raw = f"NEARBY INFO RAW: STATUS {body[0]:02X} FLAGS {body[1]:02X}"
-        if body[1] & 0x10 and len(body) >= 5:
+        tagged = bool(body[1] & 0x10) and len(body) >= 5
+        if tagged:
             # 3-byte tag; it changes when the phone rotates its keys (with the
             # address), so it marks the period a learned lock polarity holds.
             raw += f" TAG {body[2:5].hex().upper()}"
+            if len(body) > 5:
+                # Optional bytes for data flags 0x02 and 0x01, shown raw. Across
+                # several devices the byte that also appears alone with 0x02 comes
+                # first, and the 0x01 byte (second) always ended in hex 8.
+                # Meaning not yet known.
+                raw += f" EXTRA {body[5:].hex().upper()}"
         tags.append(raw)
+        if not tagged:
+            # Wi-Fi and mobile data were verified only on Nearby Info with the
+            # 3-byte tag (iPhones). A short form says nothing verified.
+            return tags
         # Data flag 0x04 = Wi-Fi (furiousMAC). Verified on a test iPhone: Wi-Fi
         # off/on twice each in Control Center flipped the flags 1E <-> 18
         # within seconds. Control Center Wi-Fi only disconnects, so "OFF" may

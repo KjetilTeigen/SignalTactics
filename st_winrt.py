@@ -13,8 +13,8 @@ Apple overflow area plus the foreground app's service UUID. Merged, Nearby Info
 disappears after the first scan response, and a stale app UUID can outlive the
 app. GHOST (raw HCI) and macOS deliver one packet at a time and are unaffected.
 
-single_packet() rebuilds the manufacturer data and service UUIDs from the one
-event that just arrived, only when the two events share a company ID (the case
+single_packet() rebuilds the manufacturer data, service UUIDs and local name
+from the one event that just arrived, only when the two events share a company ID (the case
 where data is lost). Anything else is returned unchanged. Pure Python, duck
 typed against Bleak's (sender, RawAdvData(adv, scan)) platform data, and it
 falls back to Bleak's merged view on any surprise.
@@ -40,6 +40,7 @@ def single_packet(adv):
         newest = a if a.timestamp >= s.timestamp else s
         mfg = {m.company_id: bytes(m.data) for m in newest.advertisement.manufacturer_data}
         uuids = [str(u) for u in newest.advertisement.service_uuids]
-        return adv._replace(manufacturer_data=mfg, service_uuids=uuids)
+        name = newest.advertisement.local_name or None
+        return adv._replace(manufacturer_data=mfg, service_uuids=uuids, local_name=name)
     except Exception:
         return adv

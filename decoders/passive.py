@@ -233,9 +233,6 @@ def decode(device, adv, addr, shared_devices):
                                 intel_tags.append("ACTIVE: DEVICE PROXY")
                                 detected_type = "Apple Device"
                                 
-                        elif hex_val.startswith("1002"):
-                            intel_tags.append("ACTIVE: AIRPODS/AUDIO")
-                            detected_type = "Apple AirPods/Audio"
                         else:
                             intel_tags.append("ACTIVE: NEARBY INFO")
                             detected_type = "Apple Device"
@@ -254,10 +251,11 @@ def decode(device, adv, addr, shared_devices):
                             intel_tags.append("ACTIVE: FINDMY")
                             detected_type = "Apple Find My Device"
                     # --- APPLE FALLBACKS ---
-                    elif hex_val.startswith("16"): 
-                        intel_tags.append("ACTIVE: NEARBY ACTION"); detected_type = "Apple Nearby Device"
-                    elif hex_val.startswith("0F"): 
-                        intel_tags.append("ACTIVE: FINDMY NETWORK"); detected_type = "Apple FindMy Network"
+                    # 0x0F is Nearby Action (furiousMAC); its action type is
+                    # decoded in apple_continuity. 0x16 is undocumented and is
+                    # left to the TLV parser's "TYPE 0x16 (UNDOCUMENTED)".
+                    elif hex_val.startswith("0F"):
+                        intel_tags.append("ACTIVE: NEARBY ACTION"); detected_type = "Apple Device"
                     elif not detected_type: 
                         detected_type = "Apple Device"
 
@@ -275,15 +273,6 @@ def decode(device, adv, addr, shared_devices):
                             suffix = v[15:17].decode('ascii', errors='ignore')
                             if not suffix.isalnum(): suffix = v[15:17].hex().upper()
                             intel_tags.append(f"AP-SUFFIX: {suffix}")
-                            
-                    elif hex_val.startswith("12"): 
-                        intel_tags.append("ACTIVE: NEARBY/CONTINUITY"); detected_type = "Apple iOS/Mac Device"
-                    elif hex_val.startswith("16"): 
-                        intel_tags.append("ACTIVE: NEARBY ACTION"); detected_type = "Apple Nearby Device"
-                    elif hex_val.startswith("0F"): 
-                        intel_tags.append("ACTIVE: FINDMY NETWORK"); detected_type = "Apple FindMy Network"
-                    elif not detected_type: 
-                        detected_type = "Apple Device"
 
                 
                 #MICROSOFT DECODER

@@ -155,7 +155,9 @@ def master_telemetry_callback(device, adv):
     rec = ACTIVE_RECORDING
     if rec is not None and addr == rec.device:
         try:
-            rec.add_adv(adv, name=getattr(device, "name", None))   # every raw packet, untouched
+            # every raw packet, untouched. Windows: the name this packet carried
+            # (Bleak's device name is the latest one from advert or scan response).
+            rec.add_adv(adv, name=(adv.local_name if IS_WINDOWS else getattr(device, "name", None)))
         except Exception:
             pass
     rssi = adv.rssi

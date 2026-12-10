@@ -59,7 +59,7 @@ class AppUuidTests(unittest.TestCase):
 # --- fake Bleak WinRT platform data ------------------------------------------
 
 M = namedtuple("M", "company_id data")
-Adv = namedtuple("Adv", "manufacturer_data service_uuids")
+Adv = namedtuple("Adv", "manufacturer_data service_uuids local_name")
 Ev = namedtuple("Ev", "timestamp advertisement")
 RawAdvData = namedtuple("RawAdvData", "adv scan")
 
@@ -68,6 +68,7 @@ class FakeAdvertisementData(NamedTuple):
     manufacturer_data: dict
     service_uuids: list
     platform_data: tuple
+    local_name: str = None
 
 
 T0 = datetime(2026, 12, 10, 15, 0, 0)
@@ -77,20 +78,21 @@ OVERFLOW = bytes.fromhex("01" + "00" * 12 + "80000000")          # overflow area
 
 def merged(adv_ev, scan_ev):
     """What Bleak hands over: scan response overwrites the advert by company ID."""
-    mfg, uuids = {}, []
+    mfg, uuids, name = {}, [], None
     for ev in (adv_ev, scan_ev):
         if ev is None:
             continue
         for m in ev.advertisement.manufacturer_data:
             mfg[m.company_id] = m.data
         uuids += ev.advertisement.service_uuids
-    return FakeAdvertisementData(mfg, uuids, ("sender", RawAdvData(adv_ev, scan_ev)))
+        name = ev.advertisement.local_name or name
+    return FakeAdvertisementData(mfg, uuids, ("sender", RawAdvData(adv_ev, scan_ev)), name)
 
 
 class WinrtSinglePacketTests(unittest.TestCase):
     def setUp(self):
-        self.adv_ev = Ev(T0, Adv([M(0x004C, NEARBY)], []))
-        self.scan_ev = Ev(T0 + timedelta(milliseconds=5), Adv([M(0x004C, OVERFLOW)], [SPOTIFY]))
+        self.adv_ev = Ev(T0, Adv([M(0x004C, NEARBY)], [], ""))
+        self.scan_ev = Ev(T0 + timedelta(milliseconds=5), Adv([M(0x004C, OVERFLOW)], [SPOTIFY], "4"))
 
     def test_bleak_merge_loses_nearby_info(self):
         self.assertEqual(merged(self.adv_ev, self.scan_ev).manufacturer_data[0x004C], OVERFLOW)
@@ -100,14 +102,16 @@ class WinrtSinglePacketTests(unittest.TestCase):
         out = st_winrt.single_packet(merged(adv_ev, self.scan_ev))
         self.assertEqual(out.manufacturer_data[0x004C], NEARBY)
         self.assertEqual(out.service_uuids, [])
+        self.assertIsNone(out.local_name)          # the name came with the scan response only
 
     def test_newest_scan_response_keeps_app_uuid(self):
         out = st_winrt.single_packet(merged(self.adv_ev, self.scan_ev))
         self.assertEqual(out.manufacturer_data[0x004C], OVERFLOW)
         self.assertEqual(out.service_uuids, [SPOTIFY])
+        self.assertEqual(out.local_name, "4")
 
     def test_untouched_when_nothing_was_overwritten(self):
-        scan_ev = Ev(T0, Adv([M(0x0006, b"\x01")], []))
+        scan_ev = Ev(T0, Adv([M(0x0006, b"\x01")], [], ""))
         adv = merged(self.adv_ev, scan_ev)
         self.assertIs(st_winrt.single_packet(adv), adv)
 
