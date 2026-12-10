@@ -24,9 +24,14 @@ Credits
     - Handoff sequence number: little endian, steps on app switches, lock
       and unlock
     - Find My short form: the second byte holds key bits, not a device class
-    - Advertised Tx power differs by device family: 17 dBm seen on iPad,
-      7 dBm on iPhone
+    - Deep Interrogate: iPhone, iPad and Apple TV answer the standard GATT
+      Device Information Model Number (iPhone17,2, iPad13,4, AppleTV14,1)
+      without pairing, which names the device family with certainty
+    - Advertised Tx power is not fixed per device: one iPad sent 17 dBm and
+      later 3 dBm, so it does not identify a model
 """
+
+import re
 
 MSG_TYPES = {
     0x01: "Overflow Area",
@@ -79,23 +84,36 @@ PP_MODELS = {
 
 AIRPLAY_PORT = 7000
 
+# Model identifier families, as read by Deep Interrogate from the standard
+# GATT Device Information "Model Number" (iPhone17,2, iPad13,4, AppleTV14,1).
+# The identifier is the device's own answer, so its family is certain.
+MODEL_FAMILIES = (
+    ("iPhone", "iPhone"), ("iPad", "iPad"), ("iPod", "iPod touch"),
+    ("AppleTV", "Apple TV"), ("Watch", "Apple Watch"), ("AudioAccessory", "HomePod"),
+    ("RealityDevice", "Apple Vision Pro"), ("MacBookPro", "Mac"), ("MacBookAir", "Mac"),
+    ("MacBook", "Mac"), ("iMac", "Mac"), ("Macmini", "Mac"), ("MacPro", "Mac"), ("Mac", "Mac"),
+)
+_MODEL_ID = re.compile(r"^([A-Za-z]+)\d+,\d+$")
 
-# Advertised Tx power level (AD type 0x0A) is fixed per model. Verified on the
-# maintainer's own devices. Another model may advertise the same value, so the
-# tag says "same as", it does not identify the model.
-# Only the device family is named: the values come from a few devices and
-# other models may send the same level, so this is a hint, never a type.
-TX_POWER_MODELS = {17: "IPAD", 7: "IPHONE"}
 
-
-def tx_power_hint(tx):
-    """'TX POWER 17 DBM: SEEN ON IPAD' for a known value, else None."""
-    try:
-        tx = int(tx)
-    except (TypeError, ValueError):
+def model_family(model_id):
+    """'iPad' for 'iPad13,4', 'Apple TV' for 'AppleTV14,1', else None."""
+    m = _MODEL_ID.match((model_id or "").strip())
+    if not m:
         return None
-    model = TX_POWER_MODELS.get(tx)
-    return f"TX POWER {tx} DBM: SEEN ON {model}" if model else None
+    return dict(MODEL_FAMILIES).get(m.group(1))
+
+
+def gatt_identity(values):
+    """(family, name) from Deep Interrogate reads {label: value}, else None.
+
+    The name is the GAP Device Name ("iPad", "Apple TV", or the owner's own
+    name on an iPhone); without one, the family is the name.
+    """
+    family = model_family(values.get("Model Number"))
+    if not family:
+        return None
+    return family, (values.get("Device Name") or "").strip() or family
 
 
 def tlvs(hexstr):

@@ -46,7 +46,7 @@ import st_recorder
 from st_phone_state import (apply_mobile_data, apply_lock_state, track_app_uuids, update_shown_states,
                             note_app_name, is_app_name, reset as reset_phone_state)
 from st_winrt import single_packet as winrt_single_packet
-from decoders.apple_continuity import APP_UUIDS, tx_power_hint
+from decoders.apple_continuity import APP_UUIDS, gatt_identity
 import decoders.registry as decoder_registry
 import decoders.passive as decoders_passive
 
@@ -221,6 +221,11 @@ def master_telemetry_callback(device, adv):
         best_name = ""
     if is_app_name(dev, dev.get("name")):
         dev["name"] = "Unknown Device"
+    # Deep Interrogate read the device's own model identifier: that type and
+    # name are certain and win over anything an advertisement suggests.
+    if dev.get("verified_type"):
+        detected_type = dev["verified_type"]
+        best_name = dev.get("verified_name") or best_name
     current_name = dev.get("name", "Unknown Device")
     
     # ANTI-DOWNGRADE (IDENTITY LOCK)
@@ -280,11 +285,6 @@ def master_telemetry_callback(device, adv):
         # replaced by this packet's, so an old state never lingers next to the new one.
         saved_gatt_intel = [tag for tag in dev.get("intel", []) if tag.startswith(KEEP_TAG_PREFIXES)]
         dev["intel"] = apply_lock_state(addr, apply_mobile_data(addr, list(set(intel_tags + saved_gatt_intel))))
-    if 0x004C in (adv.manufacturer_data or {}):
-        # Tx power arrives on some packets only; dev["tx"] keeps the last value.
-        _hint = tx_power_hint(dev["tx"])
-        _rest = [t for t in dev.get("intel", []) if not t.startswith("TX POWER ")]
-        dev["intel"] = _rest + ([_hint] if _hint else [])
     
     dev["velocity"] = round(smooth_rssi - old_rssi, 2)
     dev["rssi"] = round(smooth_rssi, 1)
@@ -812,6 +812,7 @@ async def _interrogate_logic(mac):
 
             gatt_log = ["CONNECTED. Mapping GATT (standard characteristics read, vendor ones listed only)"]
             n_read = n_skipped = 0
+            gatt_values = {}
             for service in client.services:
                 short_svc = service.uuid.split('-')[0].zfill(8).lower()
                 if short_svc in DANGER_SERVICES:
@@ -842,6 +843,7 @@ async def _interrogate_logic(mac):
                         payload = await client.read_gatt_char(char.uuid)
                         res = decode_gatt_characteristic(char.uuid, bytes(payload))
                         decoded = res["formatted"]
+                        gatt_values[res["label"]] = decoded.split(":", 1)[-1].strip()
                         gatt_log.append(f"  {decoded}")
                         n_read += 1
                         promote = res["promote_to_intel"]
@@ -856,6 +858,12 @@ async def _interrogate_logic(mac):
                                 SHARED_DEVICES[mac]["intel"].append(badge)
                     except Exception as e:
                         gatt_log.append(f"  {short_chr} read failed: {e}")
+            ident = gatt_identity(gatt_values)
+            if ident:
+                dev = SHARED_DEVICES[mac]
+                dev["verified_type"], dev["verified_name"] = ident
+                dev["dtype"], dev["name"] = ident
+                gatt_log.append(f"IDENTIFIED: {ident[0]} (from its Model Number)")
             gatt_log.append(f"DONE. Read {n_read} standard characteristic(s); left {n_skipped} vendor "
                             f"characteristic(s) unread to avoid pairing prompts.")
             SHARED_DEVICES[mac]["gatt_data"] = gatt_log

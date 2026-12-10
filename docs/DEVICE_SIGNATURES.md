@@ -75,12 +75,19 @@ can put a local name in the same packet: Spotify sends `4`, the same on iPhone
 and iPad, and only in its own packets. The scanner never uses such a name as
 the device name.
 
-**Tx power.** The advertised Tx power level differs by device family: 17 dBm
-has been seen on iPad and 7 dBm on iPhone. These values come from a few
-devices and other models may send the same level, so the decoder adds
-`TX POWER 17 DBM: SEEN ON IPAD` as a hint, never as a device type. The type
-stays `Apple Device` until a clear signature names it. Verified values for
-more models are welcome.
+**Tx power.** The advertised Tx power level is not fixed per device: one iPad
+sent 17 dBm and later 3 dBm. It is shown as a value only and does not name a
+device type.
+
+**Identity from Deep Interrogate.** iPhone, iPad and Apple TV answer the
+standard GATT Device Information Model Number without pairing, with Apple's
+model identifier (`iPhone17,2`, `iPad13,4`, `AppleTV14,1`). That names the
+family with certainty, so after a Deep Interrogate the row shows `iPhone`,
+`iPad` or `Apple TV` as its type and the GAP Device Name as its name (iPad
+and Apple TV answer with the generic product name, an iPhone with the name
+its owner gave it). Until then an Apple device stays `Apple Device`. The
+identity belongs to the address it was read from; a rotated address starts
+again as `Apple Device`.
 
 **Address `00:00:00:00:00:00`** (Windows) is an advertisement sent without an
 address (Bluetooth 5 anonymous advertising), shown as an anonymous advertiser

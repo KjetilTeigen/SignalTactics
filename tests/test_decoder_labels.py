@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import decoders.passive as passive                   # noqa: E402
-from decoders.apple_continuity import tlvs, describe, tx_power_hint   # noqa: E402
+from decoders.apple_continuity import tlvs, describe, model_family, gatt_identity   # noqa: E402
 from st_vendor import get_vendor, ANONYMOUS          # noqa: E402
 
 
@@ -83,12 +83,22 @@ class SonyTests(unittest.TestCase):
         self.assertEqual(info["detected_type"], "Sony Device")
 
 
-class TxPowerHintTests(unittest.TestCase):
-    def test_known_and_unknown_values(self):
-        self.assertEqual(tx_power_hint("17"), "TX POWER 17 DBM: SEEN ON IPAD")
-        self.assertEqual(tx_power_hint(7), "TX POWER 7 DBM: SEEN ON IPHONE")
-        self.assertIsNone(tx_power_hint("12"))
-        self.assertIsNone(tx_power_hint("N/A"))
+class GattIdentityTests(unittest.TestCase):
+    def test_model_identifier_names_the_family(self):
+        self.assertEqual(model_family("iPad13,4"), "iPad")
+        self.assertEqual(model_family("iPhone17,2"), "iPhone")
+        self.assertEqual(model_family("AppleTV14,1"), "Apple TV")
+        self.assertEqual(model_family("Mac14,2"), "Mac")
+        self.assertIsNone(model_family("Galaxy S24"))
+        self.assertIsNone(model_family(""))
+
+    def test_identity_uses_gap_name_or_family(self):
+        self.assertEqual(gatt_identity({"Model Number": "AppleTV14,1", "Device Name": "Apple TV"}),
+                         ("Apple TV", "Apple TV"))
+        self.assertEqual(gatt_identity({"Model Number": "iPhone17,2", "Device Name": "Demo phone"}),
+                         ("iPhone", "Demo phone"))
+        self.assertEqual(gatt_identity({"Model Number": "iPad13,4"}), ("iPad", "iPad"))
+        self.assertIsNone(gatt_identity({"Device Name": "iPad"}))
 
 
 class AddressTests(unittest.TestCase):

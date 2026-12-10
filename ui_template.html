@@ -1053,7 +1053,7 @@
         const STATE_ORDER = [/^PHONE:/, /^APP IN FOREGROUND/, /^STATUS:/, /^POWER:/, /^MGMT:/, /^WI-FI:/, /^MOBILE DATA:/];
         // Technical fields: kept, but shown small and last, and only on the
         // locked target or with details on.
-        const RAW_TAG = /^(PLAYSTATION RAW|TX POWER |APPLE:|ACTIVE: NEARBY INFO|NEARBY INFO RAW|OVERFLOW AREA|HANDOFF:|PLEJD RAW|NEARBY ADV HASH|NEARBY DATA|NEARBY V2|FCF1 TYPE|FIND MY: STATUS)/;
+        const RAW_TAG = /^(PLAYSTATION RAW|APPLE:|ACTIVE: NEARBY INFO|NEARBY INFO RAW|OVERFLOW AREA|HANDOFF:|PLEJD RAW|NEARBY ADV HASH|NEARBY DATA|NEARBY V2|FCF1 TYPE|FIND MY: STATUS)/;
         function rank(tag, order) {
             const i = order.findIndex(r => r.test(tag));
             return i < 0 ? order.length : i;
