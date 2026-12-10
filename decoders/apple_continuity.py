@@ -7,6 +7,23 @@ advertisement often carries several (e.g. AirPlay Target followed by type
 reverse-engineering project (github.com/furiousMAC/continuity) and the
 papers it is based on (Martin et al. 2019, Celosia and Cunche 2020).
 Only clear-text fields are decoded; encrypted parts stay opaque.
+
+Credits
+  Message types and base layouts: furiousMAC "continuity" project
+  (Martin et al. 2019) and Celosia and Cunche 2020.
+
+  Found or corrected in SignalTactics, verified on iOS 27.3.1 with marked
+  recordings. Contributed by: @KjetilTeigen (TeigenRF)
+    - Nearby Action 0x33: Share sheet / AirDrop ready
+    - Nearby Info data flag 0x02: mobile data on; data flags 0x01 and 0x02
+      each add one byte after the 3-byte tag
+    - Nearby Info status bit 0x08: lock state, whose meaning flips with each
+      key rotation and is learned per phone (st_phone_state.py)
+    - An app's 128-bit service UUID next to the overflow area means that app
+      is on screen (Spotify identified); overflow bits never name an app
+    - Handoff sequence number: little endian, steps on app switches, lock
+      and unlock
+    - Find My short form: the second byte holds key bits, not a device class
 """
 
 MSG_TYPES = {
