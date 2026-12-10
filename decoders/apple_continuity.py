@@ -24,6 +24,7 @@ Credits
     - Handoff sequence number: little endian, steps on app switches, lock
       and unlock
     - Find My short form: the second byte holds key bits, not a device class
+    - Advertised Tx power per model: iPad Pro (M2) 17 dBm, iPhone 16 Pro Max 7 dBm
 """
 
 MSG_TYPES = {
@@ -76,6 +77,22 @@ PP_MODELS = {
 }
 
 AIRPLAY_PORT = 7000
+
+
+# Advertised Tx power level (AD type 0x0A) is fixed per model. Verified on the
+# maintainer's own devices. Another model may advertise the same value, so the
+# tag says "same as", it does not identify the model.
+TX_POWER_MODELS = {17: "IPAD PRO (M2)", 7: "IPHONE 16 PRO MAX"}
+
+
+def tx_power_hint(tx):
+    """'TX POWER 17 DBM: SAME AS IPAD PRO (M2)' for a known value, else None."""
+    try:
+        tx = int(tx)
+    except (TypeError, ValueError):
+        return None
+    model = TX_POWER_MODELS.get(tx)
+    return f"TX POWER {tx} DBM: SAME AS {model}" if model else None
 
 
 def tlvs(hexstr):

@@ -320,7 +320,16 @@ def decode(device, adv, addr, shared_devices):
                     elif "TV" in temp_name or "BRAVIA" in temp_name:
                         detected_type = "Sony Smart TV"
                         intel_tags.append("SONY TV")
-                        
+
+                    elif len(v) >= 20 and v[:3] == b"\x02\x00\x01":
+                        # PlayStation: 26-byte payload starting 02 00 01, sent
+                        # while a DualSense was in use with a PS5 (marked
+                        # recording). Whether the console or the controller
+                        # sends it is not yet pinned down. The payload stayed
+                        # byte-identical across an address change.
+                        detected_type = "Sony PlayStation (PS5 / DualSense)"
+                        intel_tags.append(f"PLAYSTATION RAW: HDR {v[:4].hex().upper()} LEN {len(v)}")
+
                     else:
                         detected_type = "Sony Device"
                 

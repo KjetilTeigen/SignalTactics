@@ -45,7 +45,7 @@ import st_classic
 import st_recorder
 from st_phone_state import apply_mobile_data, apply_lock_state, track_app_uuids, update_shown_states, reset as reset_phone_state
 from st_winrt import single_packet as winrt_single_packet
-from decoders.apple_continuity import APP_UUIDS
+from decoders.apple_continuity import APP_UUIDS, tx_power_hint
 import decoders.registry as decoder_registry
 import decoders.passive as decoders_passive
 
@@ -272,6 +272,11 @@ def master_telemetry_callback(device, adv):
         # replaced by this packet's, so an old state never lingers next to the new one.
         saved_gatt_intel = [tag for tag in dev.get("intel", []) if tag.startswith(KEEP_TAG_PREFIXES)]
         dev["intel"] = apply_lock_state(addr, apply_mobile_data(addr, list(set(intel_tags + saved_gatt_intel))))
+    if 0x004C in (adv.manufacturer_data or {}):
+        # Tx power arrives on some packets only; dev["tx"] keeps the last value.
+        _hint = tx_power_hint(dev["tx"])
+        _rest = [t for t in dev.get("intel", []) if not t.startswith("TX POWER ")]
+        dev["intel"] = _rest + ([_hint] if _hint else [])
     
     dev["velocity"] = round(smooth_rssi - old_rssi, 2)
     dev["rssi"] = round(smooth_rssi, 1)
