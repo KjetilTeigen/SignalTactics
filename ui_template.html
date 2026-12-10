@@ -1048,6 +1048,11 @@
         function deviceTags(dv) {
             const tags = (dv.intel || []).slice();
             if (dv.state && !tags.includes(dv.state)) tags.unshift(dv.state);   // last known state survives quiet packets
+            // Recent lock / mobile-data readings survive packets that carry none.
+            for (const s of (dv.sticky || [])) {
+                const pre = s.split(':')[0] + ':';
+                if (!tags.some(t => t.startsWith(pre))) tags.push(s);
+            }
             const states = tags.filter(t => stateKind(t)).sort(byRank(STATE_ORDER));
             const rest = tags.filter(t => !stateKind(t)).sort();
             return { states, info: rest.filter(t => !RAW_TAG.test(t)), raw: rest.filter(t => RAW_TAG.test(t)) };

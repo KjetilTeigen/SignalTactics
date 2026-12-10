@@ -80,6 +80,43 @@ def apply_lock_state(addr, tags, now=None):
     return tags
 
 
+# Foreground app UUID changes. An iOS app on screen advertises its own 128-bit
+# service UUID, so a change in the set of those UUIDs is an app switch. iOS
+# interleaves packets that carry the UUID with Nearby Info packets that do not,
+# so a UUID counts as present until it has been absent for APP_UUID_HOLD_S;
+# without that hold the set would flap on every packet.
+APP_UUID_HOLD_S = 6.0
+
+
+def track_app_uuids(dev, uuids, now, app_names):
+    """Update one device's foreground app UUID state from one Apple packet.
+
+    dev is the device's state dict; uuids are this packet's service UUIDs;
+    app_names maps upper-case UUIDs to app names. Returns the text of an event
+    worth logging ("app on screen -> X" / "app left screen") or None.
+    """
+    last = dev.setdefault("_uuid_last", {})
+    for u in uuids or []:
+        if len(u) == 36:
+            last[u.upper()] = now
+    for u in [k for k, t in last.items() if now - t > APP_UUID_HOLD_S]:
+        del last[u]
+    active = frozenset(last)
+    prev = dev.get("_fg_uuids")
+    dev["_fg_uuids"] = active
+    if prev is None or active == prev:
+        return None
+    dev["_app_switches"] = dev.get("_app_switches", 0) + 1
+    added = sorted(active - prev)
+    if added:
+        dev["_app_switch_at"] = now
+        return "app on screen -> " + app_names.get(added[0], f"UNKNOWN APP ({added[0][:8]})")
+    if not active:
+        dev["_app_switch_at"] = now
+        return "app left screen"
+    return None
+
+
 def reset():
     """Forget everything learned (new capture, seek, replay end)."""
     CELL_SEEN.clear(); LOCK_CAL.clear(); LAST_NI.clear()
