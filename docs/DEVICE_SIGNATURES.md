@@ -70,11 +70,17 @@ flags `0x02` and `0x01` each add one byte after the tag, shown raw as
 not yet known. Wi-Fi and mobile data are only decoded from the tagged form:
 a 2-byte Nearby Info (status and flags only) claims neither.
 
-**Tx power.** The advertised Tx power level is fixed per model: iPad Pro (M2)
-sends 17 dBm, iPhone 16 Pro Max 7 dBm (verified on the maintainer's devices).
-Other models may send the same values, so the decoder adds
-`TX POWER 17 DBM: SAME AS IPAD PRO (M2)` as a hint, not as a device type.
-Verified values for more models are welcome.
+**Names sent by apps.** An app on screen that advertises its own service UUID
+can put a local name in the same packet: Spotify sends `4`, the same on iPhone
+and iPad, and only in its own packets. The scanner never uses such a name as
+the device name.
+
+**Tx power.** The advertised Tx power level differs by device family: 17 dBm
+has been seen on iPad and 7 dBm on iPhone. These values come from a few
+devices and other models may send the same level, so the decoder adds
+`TX POWER 17 DBM: SEEN ON IPAD` as a hint, never as a device type. The type
+stays `Apple Device` until a clear signature names it. Verified values for
+more models are welcome.
 
 **Address `00:00:00:00:00:00`** (Windows) is an advertisement sent without an
 address (Bluetooth 5 anonymous advertising), shown as an anonymous advertiser

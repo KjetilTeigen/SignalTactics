@@ -43,7 +43,8 @@ from st_vendor import load_oui, download_oui, get_vendor
 from st_utils import KalmanFilter, calc_dist, parse_uuids, parse_cod
 import st_classic
 import st_recorder
-from st_phone_state import apply_mobile_data, apply_lock_state, track_app_uuids, update_shown_states, reset as reset_phone_state
+from st_phone_state import (apply_mobile_data, apply_lock_state, track_app_uuids, update_shown_states,
+                            note_app_name, is_app_name, reset as reset_phone_state)
 from st_winrt import single_packet as winrt_single_packet
 from decoders.apple_continuity import APP_UUIDS, tx_power_hint
 import decoders.registry as decoder_registry
@@ -213,6 +214,13 @@ def master_telemetry_callback(device, adv):
     dev["last_seen"] = time.time()
     
     # --- DYNAMIC IDENTITY CLIMBING LOGIC ---
+    # A name that came with an app's UUID is the app's (Spotify sends "4"),
+    # not the device's: drop it, also when it was already taken as the name.
+    note_app_name(dev, 0x004C in (adv.manufacturer_data or {}), adv.service_uuids, getattr(adv, "local_name", None))
+    if is_app_name(dev, best_name):
+        best_name = ""
+    if is_app_name(dev, dev.get("name")):
+        dev["name"] = "Unknown Device"
     current_name = dev.get("name", "Unknown Device")
     
     # ANTI-DOWNGRADE (IDENTITY LOCK)

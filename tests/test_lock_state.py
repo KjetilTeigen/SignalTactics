@@ -100,6 +100,21 @@ class ShownStateTests(unittest.TestCase):
         self.assertEqual(self.shown(dev, [NI.format(0x33, "AABBCC")])["MOBILE DATA"], "")
 
 
+class AppNameTests(unittest.TestCase):
+    def test_name_with_app_uuid_is_the_apps(self):
+        dev = {}
+        phone.note_app_name(dev, True, [SPOTIFY], "4")
+        self.assertTrue(phone.is_app_name(dev, "4"))
+        self.assertFalse(phone.is_app_name(dev, "Kitchen iPad"))
+
+    def test_name_without_app_uuid_or_apple_data_is_kept(self):
+        dev = {}
+        phone.note_app_name(dev, True, [], "My iPhone")
+        phone.note_app_name(dev, False, [SPOTIFY], "Speaker")
+        self.assertFalse(phone.is_app_name(dev, "My iPhone"))
+        self.assertFalse(phone.is_app_name(dev, "Speaker"))
+
+
 class ForegroundRuleTests(unittest.TestCase):
     def test_per_packet_uuid_means_foreground(self):
         self.assertIn(FOREGROUND, decode(OVERFLOW, [SPOTIFY]))

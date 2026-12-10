@@ -141,6 +141,22 @@ def track_app_uuids(dev, uuids, now, app_names):
     return None
 
 
+# A name that an iOS app advertises. An app advertising its own service UUID
+# can put a local name in the same packet; Spotify sends "4" on iPhone and iPad
+# alike (198 of 198 Spotify packets in a recording, no other packet). That is
+# the app's name, so it must never become the device's name.
+def note_app_name(dev, is_apple, uuids, local_name):
+    """Remember local_name when it came with an app's 128-bit UUID."""
+    if local_name and is_apple and any(len(u) == 36 for u in uuids or []):
+        names = dev.setdefault("_app_names", [])
+        if local_name not in names:
+            names.append(local_name)
+
+
+def is_app_name(dev, name):
+    return bool(name) and name in dev.get("_app_names", [])
+
+
 def reset():
     """Forget everything learned (new capture, seek, replay end)."""
     CELL_SEEN.clear(); LOCK_CAL.clear(); LAST_NI.clear()

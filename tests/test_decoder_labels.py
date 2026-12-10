@@ -85,8 +85,8 @@ class SonyTests(unittest.TestCase):
 
 class TxPowerHintTests(unittest.TestCase):
     def test_known_and_unknown_values(self):
-        self.assertEqual(tx_power_hint("17"), "TX POWER 17 DBM: SAME AS IPAD PRO (M2)")
-        self.assertEqual(tx_power_hint(7), "TX POWER 7 DBM: SAME AS IPHONE 16 PRO MAX")
+        self.assertEqual(tx_power_hint("17"), "TX POWER 17 DBM: SEEN ON IPAD")
+        self.assertEqual(tx_power_hint(7), "TX POWER 7 DBM: SEEN ON IPHONE")
         self.assertIsNone(tx_power_hint("12"))
         self.assertIsNone(tx_power_hint("N/A"))
 
