@@ -69,7 +69,20 @@ receiver's IPv4 address (4 bytes) and, in the 8-byte form, its AirPlay port
 8-byte form with flags `0x13`, each followed by type `0x16`, so the message
 does not tell them apart; the seed differs per device. A 6-byte form with
 flags `0x02` and no port is sent by other receivers. Flags and seed are shown
-raw (`AIRPLAY RAW`) until marked recordings explain them.
+raw (`AIRPLAY RAW`).
+
+A marked MacBook Pro recording (each change repeated twice) shows:
+
+| Action | Advertisement | State shown |
+| :--- | :--- | :--- |
+| Wi-Fi off | 1-byte `0x09` (flags `0x80`, no address) for a few seconds, then only type `0x16` | `STATUS: OFF NETWORK` (kept while only `0x16` is sent) |
+| Wi-Fi on | full 8-byte form again, seed raised by 2 | `STATUS: AIRPLAY READY` |
+| Screen lock / unlock | no change | none |
+| AirDrop off | no change in this message | none |
+
+Closing the lid stopped advertising altogether (seen once, not labelled).
+The `0x16` body stayed the same through all of these and differs from the
+one sent under an earlier address, so it appears to change with the address.
 
 **Nearby Info details.** With the 3-byte tag present (data flag `0x10`), data
 flags `0x02` and `0x01` each add one byte after the tag, shown raw as

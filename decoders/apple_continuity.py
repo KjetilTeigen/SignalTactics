@@ -31,6 +31,11 @@ Credits
       type 0x16) is sent by both an Apple TV and a MacBook Pro, so the
       message alone does not tell them apart; a 6-byte form (flags 0x02,
       no port) exists too
+    - AirPlay Target state: on leaving the network (Wi-Fi off) a 1-byte
+      0x09 (flags 0x80, no address) is sent for a few seconds, then 0x09
+      stops while 0x16 continues; on return the full form comes back with
+      the seed raised by 2 (two repeats, MacBook Pro). Screen lock does not
+      change it
     - Advertised Tx power is not fixed per device: one iPad sent 17 dBm and
       later 3 dBm, so it does not identify a model
 """
@@ -175,6 +180,12 @@ def describe(t, body):
             port = f":{p}" if p == AIRPLAY_PORT else ""
         tags.append(f"AIRPLAY TARGET: {ip}{port}")
         tags.append(f"AIRPLAY RAW: FLAGS {body[0]:02X} SEED {body[1]:02X} LEN {len(body)}")
+        tags.append("STATUS: AIRPLAY READY")
+    elif t == 0x09 and len(body) == 1:
+        # Sent for a few seconds when the receiver leaves its network (Wi-Fi
+        # off, twice in a marked MacBook Pro recording), then 0x09 stops.
+        tags.append("STATUS: OFF NETWORK")
+        tags.append(f"AIRPLAY RAW: FLAGS {body[0]:02X} LEN 1")
     elif t == 0x0F and len(body) >= 2:
         name = NEARBY_ACTIONS.get(body[1])
         tags.append(f"NEARBY ACTION: {name}" if name else f"NEARBY ACTION: TYPE 0x{body[1]:02X}")

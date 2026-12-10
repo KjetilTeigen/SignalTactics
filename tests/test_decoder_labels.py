@@ -84,6 +84,25 @@ class SonyTests(unittest.TestCase):
         self.assertEqual(info["detected_type"], "Sony Device")
 
 
+class AirPlayStateTests(unittest.TestCase):
+    def tags(self, hexstr):
+        return [tag for t, body in tlvs(hexstr) for tag in describe(t, body)]
+
+    def test_full_form_is_ready_with_address_and_port(self):
+        tags = self.tags("09081321C0A801021B58160800112233445566")
+        self.assertIn("AIRPLAY TARGET: 192.168.1.2:7000", tags)
+        self.assertIn("STATUS: AIRPLAY READY", tags)
+        self.assertIn("AIRPLAY RAW: FLAGS 13 SEED 21 LEN 8", tags)
+
+    def test_one_byte_form_is_off_network(self):
+        tags = self.tags("090180160800112233445566")
+        self.assertIn("STATUS: OFF NETWORK", tags)
+        self.assertFalse(any(t.startswith("AIRPLAY TARGET:") for t in tags))
+
+    def test_type_16_alone_claims_no_state(self):
+        self.assertFalse(any(t.startswith("STATUS:") for t in self.tags("160800112233445566")))
+
+
 class GattIdentityTests(unittest.TestCase):
     def test_model_identifier_names_the_family(self):
         self.assertEqual(model_family("iPad13,4"), "iPad")
