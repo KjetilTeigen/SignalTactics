@@ -25,7 +25,7 @@ Credits
       and unlock
     - Find My short form: the second byte holds key bits, not a device class
     - Deep Interrogate: iPhone, iPad and Apple TV answer the standard GATT
-      Device Information Model Number (iPhone17,2, iPad13,4, AppleTV14,1)
+      Device Information Model Number (iPhone15,2, iPad14,1, AppleTV11,1)
       without pairing, which names the device family with certainty
     - AirPlay Target: the 8-byte form (flags 0x13, port 7000, followed by
       type 0x16) is sent by both an Apple TV and a MacBook Pro, so the
@@ -97,7 +97,7 @@ PP_MODELS = {
 AIRPLAY_PORT = 7000
 
 # Model identifier families, as read by Deep Interrogate from the standard
-# GATT Device Information "Model Number" (iPhone17,2, iPad13,4, AppleTV14,1).
+# GATT Device Information "Model Number" (iPhone15,2, iPad14,1, AppleTV11,1).
 # The identifier is the device's own answer, so its family is certain.
 MODEL_FAMILIES = (
     ("iPhone", "iPhone"), ("iPad", "iPad"), ("iPod", "iPod touch"),
@@ -109,7 +109,7 @@ _MODEL_ID = re.compile(r"^([A-Za-z]+)\d+,\d+$")
 
 
 def model_family(model_id):
-    """'iPad' for 'iPad13,4', 'Apple TV' for 'AppleTV14,1', else None."""
+    """'iPad' for 'iPad14,1', 'Apple TV' for 'AppleTV11,1', else None."""
     m = _MODEL_ID.match((model_id or "").strip())
     if not m:
         return None
@@ -130,6 +130,28 @@ def airplay_identity(tags):
     for t in tags:
         if t.startswith("CLASSIC CLASS: "):
             return AIRPLAY_CLASSES.get(t[len("CLASSIC CLASS: "):])
+    return None
+
+
+def family_hint(tags):
+    """The device family a device's own decoded tags point to, or None.
+
+    iPhone          Nearby Info says mobile data is on (a cellular iPad
+                    would match too; they are rare)
+    iPhone / iPad   the learned lock state or an app on screen (iOS and
+                    iPadOS behave the same in every recording so far)
+    Mac / Apple TV  the 8-byte AirPlay Target with flags 0x13, sent alike by
+                    a MacBook Pro and an Apple TV
+    Apple Watch states are decoded on their own and never get a family here.
+    """
+    if any("WRIST" in t for t in tags):
+        return None
+    if "MOBILE DATA: ON" in tags:
+        return "iPhone"
+    if any(t.startswith(("PHONE: ", "APP IN FOREGROUND:")) for t in tags):
+        return "iPhone / iPad"
+    if any(t.startswith("AIRPLAY RAW: FLAGS 13 ") and t.endswith(" LEN 8") for t in tags):
+        return "Mac / Apple TV"
     return None
 
 

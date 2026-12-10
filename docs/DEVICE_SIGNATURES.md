@@ -110,9 +110,20 @@ the device name.
 sent 17 dBm and later 3 dBm. It is shown as a value only and does not name a
 device type.
 
+**Device family from passive states.** Without a Deep Interrogate, a row
+gets a family from what the device itself decoded, and keeps it:
+
+| Seen | Shown as | Note |
+| :--- | :--- | :--- |
+| `MOBILE DATA: ON` | `iPhone` | a cellular iPad would match too; they are rare |
+| learned lock state or an app on screen | `iPhone / iPad` | both behave the same so far |
+| AirPlay Target, 8-byte form, flags `0x13` | `Mac / Apple TV` | sent alike by a MacBook Pro and an Apple TV |
+
+Apple Watch keeps its own states. Anything else stays `Apple Device`.
+
 **Identity from Deep Interrogate.** iPhone, iPad and Apple TV answer the
 standard GATT Device Information Model Number without pairing, with Apple's
-model identifier (`iPhone17,2`, `iPad13,4`, `AppleTV14,1`). That names the
+model identifier (`iPhone15,2`, `iPad14,1`, `AppleTV11,1`). That names the
 family with certainty, so after a Deep Interrogate the row shows `iPhone`,
 `iPad` or `Apple TV` as its type and the GAP Device Name as its name (iPad
 and Apple TV answer with the generic product name, an iPhone with the name

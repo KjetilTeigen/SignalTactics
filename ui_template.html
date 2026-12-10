@@ -468,6 +468,7 @@
         // First match wins. Trackers are checked before icons so an AirTag or pet collar
         // is never filed under "wearable" just because of its icon.
         const RULES = [
+            ['apple',     /^mac \/ apple tv/],   // an AirPlay receiver that is a Mac or an Apple TV
             ['tracker',   /airtag|find ?my|find hub|tile tracker|chipolo|smarttag|tracker|tractive/],
             ['medical',   /medical|\bcgm\b|glucose|cpap|ventilator|insulin|infusion|hearing aid|pulse ?ox/],
             ['vehicle',   /\bcar \(|digital key|vehicle|teltonika|\bobd/],

@@ -107,6 +107,12 @@ class AppNameTests(unittest.TestCase):
         self.assertTrue(phone.is_app_name(dev, "4"))
         self.assertFalse(phone.is_app_name(dev, "Kitchen iPad"))
 
+    def test_device_name_also_on_app_packets_is_kept(self):
+        dev = {}
+        phone.note_app_name(dev, True, [SPOTIFY], "Demo phone")
+        phone.note_app_name(dev, True, [], "Demo phone")
+        self.assertFalse(phone.is_app_name(dev, "Demo phone"))
+
     def test_name_without_app_uuid_or_apple_data_is_kept(self):
         dev = {}
         phone.note_app_name(dev, True, [], "My iPhone")
@@ -121,14 +127,14 @@ class NearbyHashLinkTests(unittest.TestCase):
 
     def test_second_address_with_same_hash_is_linked(self):
         seen = {"AA:00:00:00:00:01": 100.0}
-        tags = ["NEARBY ADV HASH: 376C7117"]
+        tags = ["NEARBY ADV HASH: 0A1B2C3D"]
         self.assertIsNone(phone.link_nearby_hash("AA:00:00:00:00:01", tags, 100.0, seen.get))
         self.assertEqual(phone.link_nearby_hash("AA:00:00:00:00:02", tags, 160.0, seen.get),
                          "SAME NEARBY HASH AS AA:00:00:00:00:01")
         self.assertIsNone(phone.link_nearby_hash("AA:00:00:00:00:01", tags, 161.0, seen.get))
 
     def test_gone_owner_hands_the_hash_over(self):
-        tags = ["NEARBY ADV HASH: 376C7117"]
+        tags = ["NEARBY ADV HASH: 0A1B2C3D"]
         phone.link_nearby_hash("AA:00:00:00:00:01", tags, 100.0, {}.get)
         self.assertIsNone(phone.link_nearby_hash("AA:00:00:00:00:02", tags, 2000.0, {"AA:00:00:00:00:01": 100.0}.get))
         self.assertIsNone(phone.link_nearby_hash("AA:00:00:00:00:03", ["NEARBY V2: 1 SLOT(S)"], 2000.0, {}.get))

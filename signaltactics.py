@@ -48,7 +48,7 @@ from st_phone_state import (apply_mobile_data, apply_lock_state, track_app_uuids
                             airplay_key, airplay_shared,
                             reset as reset_phone_state)
 from st_winrt import single_packet as winrt_single_packet
-from decoders.apple_continuity import APP_UUIDS, gatt_identity, airplay_identity
+from decoders.apple_continuity import APP_UUIDS, gatt_identity, airplay_identity, family_hint
 import decoders.registry as decoder_registry
 import decoders.passive as decoders_passive
 
@@ -232,6 +232,10 @@ def master_telemetry_callback(device, adv):
     if dev.get("verified_type"):
         detected_type = dev["verified_type"]
         best_name = dev.get("verified_name") or best_name
+    elif dev.get("family"):
+        # A family from the device's own decoded states (iPhone, iPhone / iPad,
+        # Mac / Apple TV); kept while a packet carries none of them.
+        detected_type = dev["family"]
     current_name = dev.get("name", "Unknown Device")
     
     # ANTI-DOWNGRADE (IDENTITY LOCK)
@@ -295,6 +299,9 @@ def master_telemetry_callback(device, adv):
                                  lambda a: (SHARED_DEVICES.get(a) or {}).get("last_seen"))
         if _link:
             dev["intel"].append(_link)
+        _fam = family_hint(dev["intel"])
+        if _fam and not (dev.get("family") == "iPhone" and _fam == "iPhone / iPad"):
+            dev["family"] = _fam
         _succ = dev.get("successor")
         if _succ and rssi > -127 and airplay_key(dev["intel"]):
             # The old address is sending again after the hand-over: two receivers.
@@ -1071,11 +1078,13 @@ def hand_over(old_addr, new_addr, dev, why):
     old = SHARED_DEVICES.get(old_addr) or {}
     dev["successor_of"] = old_addr
     old["successor"] = new_addr
-    for key in ("verified_type", "verified_name"):
+    for key in ("verified_type", "verified_name", "family"):
         if old.get(key) and not dev.get(key):
             dev[key] = old[key]
     if dev.get("verified_type"):
         dev["dtype"], dev["name"] = dev["verified_type"], dev.get("verified_name") or dev["verified_type"]
+    elif dev.get("family"):
+        dev["dtype"] = dev["family"]
     if not dev.get("_state_tag") and old.get("_state_tag"):
         dev["_state_tag"] = old["_state_tag"]
     rec = ACTIVE_RECORDING
