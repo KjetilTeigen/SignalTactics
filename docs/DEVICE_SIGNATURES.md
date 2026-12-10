@@ -88,8 +88,8 @@ certain. Example: Spotify uses ID `3E1D50CD-7E3E-427D-8E1C-B78AA87FE624`.
 **How the lock state is learned.** Nearby Info status bit `0x08` flips on
 every lock and unlock, but which value means "unlocked" changes each time the
 phone rotates its keys (with its address, roughly every 15 minutes). On the
-test phone the pairs were `4`/`C`, `F`/`7`, `A`/`2` (unlocked/locked digit)
-in three key periods. The scanner learns the current meaning without any key:
+test phone the pairs were `4`/`C`, `F`/`7`, `A`/`2`, `3`/`B` (unlocked/locked
+digit) in four key periods. The scanner learns the current meaning without any key:
 when an app shows its real ID the phone must be unlocked, and the Handoff +
 Nearby Info message sent just before it carries the unlocked value. From then
 on, until the 3-byte tag in Nearby Info changes, every packet reads as
@@ -102,15 +102,6 @@ and macOS provide them; the BlueZ (LIVE) path on Linux does not, because
 BlueZ keeps every UUID a device has sent in a cached list. On that path the
 scanner therefore never reports an app in the foreground and never learns
 the lock state.
-
-**Checking it.** `lock_check.py` replays a marked recording (marks containing
-"unlock" or "lock") through the same decoders and lock logic, and reports
-every reading that disagrees with a mark, the measured lag between bit `0x08`
-flipping and each mark, and, per key period, which bit value the marks imply
-against the value the scanner learned. Marks are expected 2 to 9 s after the
-action (`--lag-min`, `--lag-max`).
-
-    python3 lock_check.py data/recordings/<recording>.jsonl --timeline
 
 Not visible in Nearby Info on iOS 27: screen on/off, Personal Hotspot,
 headphones connecting, which non-Bluetooth app is open.

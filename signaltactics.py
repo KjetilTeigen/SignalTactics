@@ -98,7 +98,7 @@ def check_watchlist(addr, dev):
 
 
 # MOBILE DATA: OFF and the learned PHONE: LOCKED / UNLOCKED live in
-# st_phone_state, shared with the offline checker lock_check.py.
+# st_phone_state (standard library only, so it can be tested on its own).
 
 def mobile_state_of(tags):
     return next((t for t in tags if t.startswith("MOBILE DATA: ")), "")
