@@ -46,7 +46,7 @@ import st_recorder
 from st_phone_state import (apply_mobile_data, apply_lock_state, track_app_uuids, update_shown_states,
                             note_app_name, is_app_name, reset as reset_phone_state)
 from st_winrt import single_packet as winrt_single_packet
-from decoders.apple_continuity import APP_UUIDS, gatt_identity
+from decoders.apple_continuity import APP_UUIDS, gatt_identity, airplay_identity
 import decoders.registry as decoder_registry
 import decoders.passive as decoders_passive
 
@@ -71,7 +71,7 @@ GATT_TAG = "GATT: "   # prefix for tags learned by Deep Interrogate (kept across
 # Tags that come from somewhere other than the advertisement (Deep Interrogate,
 # a linked Classic inquiry): a new BLE packet must not wipe them.
 LONG_RANGE_TAG = "PHY: CODED (LONG RANGE)"   # GHOST heard it on the Coded PHY
-KEEP_TAG_PREFIXES = (GATT_TAG, "BT CLASSIC", "CLASSIC SERVICES:", "CLASSIC ADDR:", "PHY: CODED")
+KEEP_TAG_PREFIXES = (GATT_TAG, "BT CLASSIC", "CLASSIC CLASS:", "CLASSIC SERVICES:", "CLASSIC ADDR:", "PHY: CODED")
 
 
 # Devices worth a look: an event is logged when one appears, and again if it
@@ -223,6 +223,10 @@ def master_telemetry_callback(device, adv):
         dev["name"] = "Unknown Device"
     # Deep Interrogate read the device's own model identifier: that type and
     # name are certain and win over anything an advertisement suggests.
+    if not dev.get("verified_type"):
+        _family = airplay_identity(dev.get("intel", []))
+        if _family:
+            dev["verified_type"] = dev["verified_name"] = _family
     if dev.get("verified_type"):
         detected_type = dev["verified_type"]
         best_name = dev.get("verified_name") or best_name
@@ -628,7 +632,7 @@ CLASSIC_LINKS = {}   # Classic address -> key of the BLE device it was merged in
 def _classic_tags_for(dev, addr, cod, rssi, linked):
     """Replace a device's Classic tags with fresh ones for this inquiry result."""
     old = [t for t in dev.get("intel", [])
-           if t != "BT CLASSIC" and not t.startswith(("CLASSIC SERVICES:", "CLASSIC ADDR:"))
+           if t != "BT CLASSIC" and not t.startswith(("CLASSIC CLASS:", "CLASSIC SERVICES:", "CLASSIC ADDR:"))
            and t != NO_RSSI_TAG]
     tags = st_classic.classic_tags(cod)
     if linked:

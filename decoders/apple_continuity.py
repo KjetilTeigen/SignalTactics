@@ -104,6 +104,23 @@ def model_family(model_id):
     return dict(MODEL_FAMILIES).get(m.group(1))
 
 
+# Bluetooth Classic class a device declares itself, next to an AirPlay Target
+# advertisement (Apple company ID) from the same address. Apple makes no other
+# set-top box, and an AirPlay receiver that calls itself a desktop or laptop
+# is a Mac. A HomePod or any other class stays a generic AirPlay Target.
+AIRPLAY_CLASSES = {"Set-top Box": "Apple TV", "Desktop": "Mac", "Laptop": "Mac"}
+
+
+def airplay_identity(tags):
+    """'Apple TV' for AirPlay Target + Classic class Set-top Box, else None."""
+    if "ACTIVE: AIRPLAY TARGET" not in tags:
+        return None
+    for t in tags:
+        if t.startswith("CLASSIC CLASS: "):
+            return AIRPLAY_CLASSES.get(t[len("CLASSIC CLASS: "):])
+    return None
+
+
 def gatt_identity(values):
     """(family, name) from Deep Interrogate reads {label: value}, else None.
 

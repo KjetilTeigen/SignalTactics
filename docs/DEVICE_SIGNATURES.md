@@ -85,7 +85,13 @@ model identifier (`iPhone17,2`, `iPad13,4`, `AppleTV14,1`). That names the
 family with certainty, so after a Deep Interrogate the row shows `iPhone`,
 `iPad` or `Apple TV` as its type and the GAP Device Name as its name (iPad
 and Apple TV answer with the generic product name, an iPhone with the name
-its owner gave it). Until then an Apple device stays `Apple Device`. The
+its owner gave it). An AirPlay Target (message 0x09, which carries the
+receiver's IPv4 address) whose Bluetooth Classic inquiry answer declares the
+class Set-top Box is named `Apple TV`, and one that declares Desktop or Laptop
+`Mac`. The class is the device's own Class of Device, shown as
+`CLASSIC CLASS: ...`; a scanner label never feeds it. Any other AirPlay
+Target (HomePod, or no Classic answer) stays `Apple AirPlay Target`. Until
+one of these, an Apple device stays `Apple Device`. The
 identity belongs to the address it was read from; a rotated address starts
 again as `Apple Device`.
 

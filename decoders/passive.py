@@ -184,7 +184,7 @@ def decode(device, adv, addr, shared_devices):
                     # 0x09 = AirPlay Target (0x05 is AirDrop); details in apple_continuity
                     elif hex_val.startswith("09"):
                         intel_tags.append("ACTIVE: AIRPLAY TARGET")
-                        detected_type = "Apple AirPlay Target (Apple TV / HomePod / Mac)"
+                        detected_type = "Apple AirPlay Target"
                     elif hex_val.startswith("05"):
                         intel_tags.append("ACTIVE: AIRDROP")
                         detected_type = "Apple AirDrop"
@@ -395,7 +395,10 @@ def decode(device, adv, addr, shared_devices):
     uuid_names = " | ".join(parse_uuids(combined_uuids))
     
     # --- TACTICAL OVERRIDE FOR TVs / STBs / SMARTTHINGS ---
-    known_name = shared_devices.get(addr, {}).get("name", "")
+    # Only a name the device itself advertised counts here: the scanner's own
+    # labels ("Apple AirPlay Target") must not feed the TV and box rules below.
+    _known = shared_devices.get(addr, {})
+    known_name = _known.get("name", "") if _known.get("named") else ""
     best_name = device.name or adv.local_name or known_name
     name_upper = best_name.upper()
     
@@ -1075,7 +1078,7 @@ def hamina_clip(ctx):
 from decoders import apple_continuity as _apple   # noqa: E402
 
 _APPLE_LABELS = {   # most specific first: the first matching type sets the label
-    0x09: "Apple AirPlay Target (Apple TV / HomePod / Mac)",
+    0x09: "Apple AirPlay Target",
     0x07: "Apple AirPods / Beats",
     0x05: "Apple AirDrop",
     0x0E: "Apple Instant Hotspot",

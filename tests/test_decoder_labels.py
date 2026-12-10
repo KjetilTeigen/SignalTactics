@@ -12,7 +12,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import decoders.passive as passive                   # noqa: E402
-from decoders.apple_continuity import tlvs, describe, model_family, gatt_identity   # noqa: E402
+from decoders.apple_continuity import tlvs, describe, model_family, gatt_identity, airplay_identity
+import st_classic   # noqa: E402   # noqa: E402
 from st_vendor import get_vendor, ANONYMOUS          # noqa: E402
 
 
@@ -99,6 +100,14 @@ class GattIdentityTests(unittest.TestCase):
                          ("iPhone", "Demo phone"))
         self.assertEqual(gatt_identity({"Model Number": "iPad13,4"}), ("iPad", "iPad"))
         self.assertIsNone(gatt_identity({"Device Name": "iPad"}))
+
+    def test_airplay_target_named_only_by_its_own_classic_class(self):
+        stb = st_classic.classic_tags(0x000424)      # Audio/Video, minor 9: Set-top Box
+        self.assertIn("CLASSIC CLASS: Set-top Box", stb)
+        self.assertEqual(airplay_identity(["ACTIVE: AIRPLAY TARGET"] + stb), "Apple TV")
+        self.assertIsNone(airplay_identity(["ACTIVE: AIRPLAY TARGET", "BT CLASSIC"]))
+        self.assertIsNone(airplay_identity(stb))
+        self.assertIsNone(airplay_identity(["ACTIVE: AIRPLAY TARGET", "CLASSIC CLASS: Loudspeaker"]))
 
 
 class AddressTests(unittest.TestCase):
