@@ -37,6 +37,10 @@ NEARBY_ACTIONS = {
     0x0F: "Answered Call", 0x10: "Ended Call", 0x11: "DD Ping", 0x12: "DD Pong",
     0x13: "Remote Auto Fill", 0x14: "Companion Link Proximity",
     0x15: "Remote Management", 0x16: "Remote Auto Fill Pong", 0x17: "Remote Display",
+    # Not in furiousMAC. Seen on a test iPhone (iOS 27.3.1) both times the
+    # Share sheet was opened on a photo (the sheet offers AirDrop), carrying
+    # the same 3-byte tag as the phone's Nearby Info message.
+    0x33: "Share Sheet / AirDrop Ready",
 }
 
 # Proximity Pairing (0x07) model IDs. Only entries confirmed by a published
