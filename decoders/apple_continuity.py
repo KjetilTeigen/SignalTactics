@@ -10,7 +10,7 @@ Only clear-text fields are decoded; encrypted parts stay opaque.
 """
 
 MSG_TYPES = {
-    0x01: "Overflow area (iOS background app advertising)",
+    0x01: "Overflow Area",
     0x02: "iBeacon",
     0x03: "AirPrint",
     0x05: "AirDrop",
