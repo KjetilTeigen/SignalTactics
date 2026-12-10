@@ -71,6 +71,35 @@ class LockStateTests(unittest.TestCase):
         self.assertEqual(lock_tags(tags), ["PHONE: UNLOCKED"])
 
 
+class ShownStateTests(unittest.TestCase):
+    """The lock / mobile-data reading stays on the row between Nearby Info packets."""
+    def shown(self, dev, tags):
+        return dict(phone.update_shown_states(dev, tags))
+
+    def test_kept_across_packets_without_nearby_info(self):
+        dev = {}
+        self.shown(dev, [NI.format(0x3B, "AABBCC"), "PHONE: LOCKED", "MOBILE DATA: OFF"])
+        for _ in range(50):                                   # overflow-only packets
+            out = self.shown(dev, ["APPLE: OVERFLOW AREA", "OVERFLOW AREA (BACKGROUND APPS): BIT 96"])
+        self.assertEqual(out, {"PHONE": "PHONE: LOCKED", "MOBILE DATA": "MOBILE DATA: OFF"})
+
+    def test_foreground_app_means_unlocked(self):
+        dev = {}
+        self.shown(dev, [NI.format(0x3B, "AABBCC"), "PHONE: LOCKED"])
+        self.assertEqual(self.shown(dev, [FOREGROUND])["PHONE"], "PHONE: UNLOCKED")
+
+    def test_uncalibrated_nearby_info_clears_lock(self):
+        dev = {}
+        self.shown(dev, [NI.format(0x3B, "AABBCC"), "PHONE: LOCKED"])
+        self.assertEqual(self.shown(dev, [NI.format(0x3B, "DDEEFF")])["PHONE"], "")   # new key period
+
+    def test_handoff_keeps_mobile_data(self):
+        dev = {}
+        self.shown(dev, [NI.format(0x33, "AABBCC"), "MOBILE DATA: ON"])
+        self.assertEqual(self.shown(dev, [NI.format(0x33, "AABBCC"), HANDOFF])["MOBILE DATA"], "MOBILE DATA: ON")
+        self.assertEqual(self.shown(dev, [NI.format(0x33, "AABBCC")])["MOBILE DATA"], "")
+
+
 class ForegroundRuleTests(unittest.TestCase):
     def test_per_packet_uuid_means_foreground(self):
         self.assertIn(FOREGROUND, decode(OVERFLOW, [SPOTIFY]))

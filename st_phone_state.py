@@ -80,6 +80,30 @@ def apply_lock_state(addr, tags, now=None):
     return tags
 
 
+def update_shown_states(dev, tags):
+    """Keep the last lock / mobile-data reading for display (dev["_shown"]).
+
+    Both readings come only from Nearby Info packets, and iOS interleaves those
+    with other packets (on Windows they can be minutes apart), so a reading is
+    kept until a packet that can say otherwise arrives:
+      - an app in the foreground means PHONE: UNLOCKED;
+      - a Nearby Info packet sets PHONE to its reading, or clears it when the
+        lock cannot be read (no calibration for this key period);
+      - a Nearby Info packet sets MOBILE DATA to its reading, or clears it,
+        except next to Handoff, where iOS leaves the flag out.
+    """
+    shown = dev.setdefault("_shown", {})
+    if any(t.startswith("APP IN FOREGROUND:") for t in tags):
+        shown["PHONE"] = "PHONE: UNLOCKED"
+    if not nearby_info(tags):
+        return shown
+    shown["PHONE"] = next((t for t in tags if t.startswith("PHONE: ")), "")
+    cell = next((t for t in tags if t.startswith("MOBILE DATA: ")), "")
+    if cell or not any(t.startswith("HANDOFF:") for t in tags):
+        shown["MOBILE DATA"] = cell
+    return shown
+
+
 # Foreground app UUID changes. An iOS app on screen advertises its own 128-bit
 # service UUID, so a change in the set of those UUIDs is an app switch. iOS
 # interleaves packets that carry the UUID with Nearby Info packets that do not,

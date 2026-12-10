@@ -43,7 +43,7 @@ from st_vendor import load_oui, download_oui, get_vendor
 from st_utils import KalmanFilter, calc_dist, parse_uuids, parse_cod
 import st_classic
 import st_recorder
-from st_phone_state import apply_mobile_data, apply_lock_state, track_app_uuids, reset as reset_phone_state
+from st_phone_state import apply_mobile_data, apply_lock_state, track_app_uuids, update_shown_states, reset as reset_phone_state
 from st_winrt import single_packet as winrt_single_packet
 from decoders.apple_continuity import APP_UUIDS
 import decoders.registry as decoder_registry
@@ -83,7 +83,6 @@ WATCHLIST = (
 WATCH_REAPPEAR_S = 600
 WATCH_SEEN = {}     # address -> last time it was seen with a watchlist tag
 APP_UUIDS_UP = {k.upper(): v for k, v in APP_UUIDS.items()}
-STICKY_STATE_S = 10   # how long a lock / mobile-data reading stays on the row
 
 
 def check_watchlist(addr, dev):
@@ -296,7 +295,8 @@ def master_telemetry_callback(device, adv):
             if _prev_tag and _prev_tag != _now_tag:
                 log_event(addr, _dname, "state", f"{_dname}: {_prev_tag} -> {_now_tag}")
             dev[_key] = _now_tag
-            dev[_key + "_t"] = time.time()
+    if intel_tags:
+        update_shown_states(dev, dev.get("intel", []))
 
     # Foreground app UUID change (Apple). Keyed on Apple's company ID: an
     # iPhone uses a random address, so its OUI vendor is never "Apple". The
@@ -930,7 +930,7 @@ async def handle_interrogate(request):
 
 async def handle_index(request):
     page = HTML_PAYLOAD.replace("__HOST_LABEL__", HOST_LABEL).replace("__APP_VERSION__", APP_VERSION)
-    return web.Response(text=page, content_type='text/html')
+    return web.Response(text=page, content_type='text/html', headers={'Cache-Control': 'no-store'})
 
 async def handle_config_post(request):
     global SYSTEM_STATUS, SHARED_DEVICES
@@ -1037,10 +1037,8 @@ def device_payload(mac, dev):
         "capSeen": g("_cap_t"),   # replay only: when the capture last heard the device
         "appSwitch": g("_app_switch_at"),   # epoch s of the last foreground app UUID change
         "appSwitches": g("_app_switches", 0),   # count of foreground app UUID changes this session
-        # Last lock / mobile-data reading, kept for STICKY_STATE_S. These live
-        # only on Nearby Info packets, which iOS interleaves with other packets.
-        "sticky": [g(k) for k in ("_lock_state", "_cell_state")
-                   if g(k) and time.time() - g(k + "_t", 0) <= STICKY_STATE_S],
+        # Last lock / mobile-data reading (st_phone_state.update_shown_states).
+        "sticky": [v for v in (g("_shown") or {}).values() if v],
     }
 
 
