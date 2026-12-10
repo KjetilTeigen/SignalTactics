@@ -53,7 +53,7 @@ Most Bluetooth scanners stop at a list: an address, a name, a signal. SignalTact
 | Samsung TV | `SCREEN ON / ACTIVE` · `ART MODE / STANDBY` · `STANDBY / SCREEN OFF` · `IDLE / BACKGROUND` · `DEEP SLEEP (SOC OFF)` |
 | Android TV / Google Cast box | `AWAKE / CAST READY` (goes silent when it sleeps) |
 | Apple Watch | `ON WRIST / UNLOCKED` · `OFF WRIST / LOCKED` |
-| AirTag / Find My accessory | `WITH OWNER / SAFE` · `FINDMY OFFLINE BEACON` (separated from its owner) |
+| AirTag / Find My accessory | `FINDMY OFFLINE BEACON` (separated from its owner) |
 | Meta Quest | `IN USE / ACTIVE` · `OFF FACE / ASLEEP` |
 | Aruba AOS10 access point | `MGMT: PRODUCTION` · `MGMT: CONSOLE ACTIVE` |
 
@@ -310,7 +310,10 @@ Created and maintained by **Kjetil Teigen Hansen (TeigenRF)**.
 
 Built with the help of AI assistants: roughly half of the early groundwork was
 done together with Google Gemini, and ongoing development is done with Claude.
-Community contributors are credited in the git history and release notes.
+Every decoder in the library names who reverse-engineered it, with a
+`Contributed by:` line in `decoders/passive.py`, so community contributions
+keep their author's name. The decoders and device states shipped so far were
+reverse-engineered by Kjetil Teigen Hansen.
 
 ## 📄 License
 
