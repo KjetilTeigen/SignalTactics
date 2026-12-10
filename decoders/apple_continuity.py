@@ -116,10 +116,10 @@ def describe(t, body):
     elif t == 0x01 and len(body) == 16:
         bits = [n for n in range(128) if body[n // 8] & (0x80 >> (n % 8))]
         if bits:
-            tags.append("OVERFLOW AREA: APP SERVICE BIT " + ", ".join(str(n) for n in bits))
+            tags.append("OVERFLOW AREA (BACKGROUND APPS): BIT " + ", ".join(str(n) for n in bits))
             for n in bits:
                 if n in APP_OVERFLOW_BITS:
-                    tags.append(f"APP RUNNING: {APP_OVERFLOW_BITS[n].upper()} (LIKELY, BIT {n})")
+                    tags.append(f"APP IN BACKGROUND: {APP_OVERFLOW_BITS[n].upper()} (LIKELY)")
     elif t == 0x0C and len(body) >= 4:
         # clipboard flag (1), IV / sequence number (2), auth tag (1), encrypted (10).
         # The sequence number is little endian: on a test iPhone its low byte
@@ -134,7 +134,12 @@ def describe(t, body):
         # status byte went 0x7C -> 0x34 on screen on and back on screen off
         # (twice each), but stayed 0x7C while a video app was open, so it is
         # not labelled until its meaning is pinned down.
-        tags.append(f"NEARBY INFO RAW: STATUS {body[0]:02X} FLAGS {body[1]:02X}")
+        raw = f"NEARBY INFO RAW: STATUS {body[0]:02X} FLAGS {body[1]:02X}"
+        if body[1] & 0x10 and len(body) >= 5:
+            # 3-byte tag; it changes when the phone rotates its keys (with the
+            # address), so it marks the period a learned lock polarity holds.
+            raw += f" TAG {body[2:5].hex().upper()}"
+        tags.append(raw)
         # Data flag 0x04 = Wi-Fi (furiousMAC). Verified on a test iPhone: Wi-Fi
         # off/on twice each in Control Center flipped the flags 1E <-> 18
         # within seconds. Control Center Wi-Fi only disconnects, so "OFF" may

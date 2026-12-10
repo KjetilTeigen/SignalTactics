@@ -40,35 +40,67 @@ This is the "did I leave the TV on?" decoder.
 ## Apple devices (Continuity)
 
 - **Manufacturer ID:** `0x004C`
-- **OUI example:** `1C:0E:C2:**:**:**`
-- **What it tells you:** what the device is currently doing.
+- **What it tells you:** what kind of Apple device it is and, for iPhones,
+  part of what the phone is doing right now.
 
-Apple phones, watches and AirPods broadcast a "Continuity" payload whose first
-byte reveals the active action. A custom device name (for example a phone
-renamed to something playful) can be bypassed on Linux via the D-Bus
-`Modalias` hardware ID (`v004Cp....`), which exposes the true hardware model.
+Apple devices put one or more short "Continuity" messages in their
+manufacturer data, each as type, length, body. The decoder lists every message
+and decodes the clear-text fields (`decoders/apple_continuity.py`).
+Starting point: [furiousMAC/continuity](https://github.com/furiousMAC/continuity)
+and Celosia & Cunche, "Discontinued Privacy" (PETS 2020); everything below was
+re-checked on an iPhone with iOS 27.3.1 by toggling one thing at a time.
 
-Payload prefixes:
+| Type | Message | Decoded |
+| :--- | :--- | :--- |
+| `01` | Overflow area | which background-app bits are set (see below) |
+| `05` | AirDrop | presence |
+| `07` | Proximity Pairing (AirPods / Beats) | model and battery when not encrypted |
+| `09` | AirPlay Target | IPv4 address, port 7000 |
+| `0C` | Handoff | sequence number (steps on app switches, lock and unlock) |
+| `0F` | Nearby Action | action type, including `0x33` Share sheet / AirDrop ready |
+| `10` | Nearby Info | Wi-Fi, mobile data, lock state (learned) |
+| `12` | Find My | separated-mode beacon vs. short owner form |
 
-| Prefix | Meaning |
+### Decoded Apple Watch state
+
+`STATUS: ON WRIST / UNLOCKED` and `STATUS: OFF WRIST / LOCKED` come from the
+watch's short Nearby Info message (no TX power, data flag `0x20` set), byte 3
+bit `0x80`.
+
+### Decoded iPhone states
+
+| State | How it is decoded |
 | :--- | :--- |
-| `0215` | iBeacon (carries proximity UUID + major/minor) |
-| `09` | AirDrop active |
-| `10` | AirPods / nearby audio |
-| `12` | Nearby / Continuity (active usage) |
-| `16` | Nearby action |
-| `0F` | Find My offline-finding network |
+| `WI-FI: ON / OFF` | Nearby Info data flag `0x04` |
+| `MOBILE DATA: ON / OFF` | Nearby Info data flag `0x02`; OFF only for a phone already seen with it on, while Wi-Fi is on (Wi-Fi-only devices never set it) |
+| `APP: <name>` | an app's own Bluetooth service ID is visible, which iOS only allows while the app is on screen |
+| `PHONE: UNLOCKED / LOCKED` | Nearby Info status bit `0x08`, calibrated per phone (see below) |
 
-The `0F` and `10` prefixes are your friends for "where's my watch / my AirPods".
+**The overflow area, in plain words.** An iPhone app can keep using Bluetooth
+in the background, but iOS then hides the app's real Bluetooth service ID. It
+turns the ID into one bit in a shared 128-bit field instead; Apple calls that
+field the "overflow area". A set bit means "some app with this hash is running
+in the background". Only 128 bits are shared by all apps, so two apps can land
+on the same bit, and the UI marks a named bit as `LIKELY`. When the app comes
+to the front, iOS advertises the real ID, which names the app for certain.
+Example: Spotify uses ID `3E1D50CD-7E3E-427D-8E1C-B78AA87FE624` and bit 96.
 
-### Decoded Apple device states
+**How the lock state is learned.** Nearby Info status bit `0x08` flips on
+every lock and unlock, but which value means "unlocked" changes each time the
+phone rotates its keys (with its address, roughly every 15 minutes). On the
+test phone the pairs were `4`/`C`, `F`/`7`, `A`/`2` (unlocked/locked digit)
+in three key periods. The scanner learns the current meaning without any key:
+when an app shows its real ID the phone must be unlocked, and the Handoff +
+Nearby Info message sent just before it carries the unlocked value. From then
+on, until the 3-byte tag in Nearby Info changes, every packet reads as
+`PHONE: LOCKED` or `PHONE: UNLOCKED`. Before that first observation the lock
+state is shown as unknown (no badge). Waking the screen without unlocking
+flips bit `0x04` instead and does not change the reading.
 
-Beyond the message type, the status flags inside the Nearby Info payload reveal
-live behaviour. These were found by the toggle-and-diff method (capture, change
-one thing, capture again) and are decoded today:
+Not visible in Nearby Info on iOS 27: screen on/off, Personal Hotspot,
+headphones connecting, which non-Bluetooth app is open.
 
-| State | Meaning |
-| :--- | :--- |
+--- | :--- |
 | `ON WRIST / UNLOCKED` | Apple Watch is being worn and unlocked |
 | `OFF WRIST / LOCKED` | Apple Watch taken off the wrist |
 | `SCREEN ON / ACTIVE` | device screen is on / in active use |

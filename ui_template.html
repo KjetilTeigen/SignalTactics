@@ -1009,11 +1009,11 @@
         // asleep / off / not worn = grey, worth a look = red. Everything else is plain info.
         function stateKind(tag) {
             const t = String(tag).toUpperCase();
-            if (/^(APPLE|ACTIVE|NEARBY INFO RAW|OVERFLOW AREA|APP RUNNING):/.test(t)) return '';   // message lists and raw fields are never a state
+            if (/^(APPLE|ACTIVE|NEARBY INFO RAW|OVERFLOW AREA|APP IN BACKGROUND)/.test(t)) return '';   // message lists and raw fields are never a state
             if (/OFFLINE BEACON|FLIPPER ZERO/.test(t)) return 'alert';
             if (/DEEP SLEEP|DEEP STANDBY|OFF WRIST|OFF FACE|\bLOCKED\b|ASLEEP|REMOVED|WI-FI: OFF|MOBILE DATA: OFF/.test(t)) return 'off';
             if (/STANDBY|IDLE|ART MODE|BACKGROUND/.test(t)) return 'standby';
-            if (/POWER: ON|SCREEN ON|IN USE|ON WRIST|AWAKE|CONSOLE ACTIVE|WITH OWNER|MGMT: PRODUCTION|\bWORN\b|WI-FI: ON|MOBILE DATA: ON|PHONE UNLOCKED/.test(t)) return 'on';
+            if (/POWER: ON|SCREEN ON|IN USE|ON WRIST|AWAKE|CONSOLE ACTIVE|WITH OWNER|MGMT: PRODUCTION|\bWORN\b|WI-FI: ON|MOBILE DATA: ON|PHONE UNLOCKED|PHONE: UNLOCKED|APP IN FOREGROUND/.test(t)) return 'on';
             return '';
         }
         // Mesh grouping: decoders tag mesh members "MESH: <SYSTEM> <ID>", with
@@ -1031,7 +1031,7 @@
         }
         // Fixed order so badges never swap places between refreshes (the server
         // sends tags as a set): what the user is doing first, then radios.
-        const STATE_ORDER = [/^APP IN FOREGROUND/, /^STATUS:/, /^POWER:/, /^MGMT:/, /^WI-FI:/, /^MOBILE DATA:/];
+        const STATE_ORDER = [/^PHONE:/, /^APP IN FOREGROUND/, /^STATUS:/, /^POWER:/, /^MGMT:/, /^WI-FI:/, /^MOBILE DATA:/];
         // Technical fields: kept, but shown small and last, and only on the
         // locked target or with details on.
         const RAW_TAG = /^(APPLE:|ACTIVE: NEARBY INFO|NEARBY INFO RAW|OVERFLOW AREA|HANDOFF:|PLEJD RAW|NEARBY ADV HASH|NEARBY DATA|NEARBY V2|FCF1 TYPE|FIND MY: STATUS)/;
@@ -1052,7 +1052,7 @@
         // Short display text; the full tag stays in the tooltip and in search.
         function shortTag(tag) {
             let m = /^APP IN FOREGROUND: (.+) \(PHONE UNLOCKED\)$/.exec(tag);
-            if (m) return 'UNLOCKED \u00b7 ' + m[1];
+            if (m) return 'APP: ' + m[1];
             if (tag === 'WI-FI: OFF / DISCONNECTED') return 'WI-FI: OFF';
             return tag;
         }
