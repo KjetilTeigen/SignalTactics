@@ -70,6 +70,11 @@ flags `0x02` and `0x01` each add one byte after the tag, shown raw as
 not yet known. Wi-Fi and mobile data are only decoded from the tagged form:
 a 2-byte Nearby Info (status and flags only) claims neither.
 
+**Names sent by apps.** An app on screen that advertises its own service UUID
+can put a local name in the same packet: Spotify sends `4`, the same on iPhone
+and iPad, and only in its own packets. The scanner never uses such a name as
+the device name.
+
 **Tx power.** The advertised Tx power level is fixed per model: iPad Pro (M2)
 sends 17 dBm, iPhone 16 Pro Max 7 dBm (verified on the maintainer's devices).
 Other models may send the same values, so the decoder adds
