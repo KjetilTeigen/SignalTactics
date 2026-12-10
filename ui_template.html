@@ -1151,6 +1151,9 @@
             const nowS = Date.now() / 1000;
             let h = '';
 
+            // The locked device took a new address: follow it.
+            const moved = globalData.find(d => d.mac === currentTarget && d.successor);
+            if (moved && globalData.some(d => d.mac === moved.successor)) currentTarget = moved.successor;
             const target = devs.find(d => d.mac === currentTarget);
             if (target) h += `<tr class="grp-hdr pin-hdr"><td colspan="${cols()}">LOCKED TARGET</td></tr>` + rowHTML(target, nowS);
             const rest = devs.filter(d => d.mac !== currentTarget);

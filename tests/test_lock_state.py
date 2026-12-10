@@ -134,6 +134,33 @@ class NearbyHashLinkTests(unittest.TestCase):
         self.assertIsNone(phone.link_nearby_hash("AA:00:00:00:00:03", ["NEARBY V2: 1 SLOT(S)"], 2000.0, {}.get))
 
 
+class AirPlayHandOverTests(unittest.TestCase):
+    TAGS = ["AIRPLAY TARGET: 192.168.1.2:7000"]
+
+    def setUp(self):
+        phone.reset()
+
+    def link(self, addr, now, first, last):
+        return phone.link_airplay_successor(addr, self.TAGS, now, first.get, last.get)
+
+    def test_new_address_after_old_went_quiet_is_the_same_receiver(self):
+        first = {"OLD": 0.0, "NEW": 300.0}
+        last = {"OLD": 100.0, "NEW": 300.0}
+        self.assertIsNone(self.link("OLD", 100.0, first, last))
+        self.assertEqual(self.link("NEW", 300.0, first, last), "OLD")
+        self.assertIsNone(self.link("NEW", 301.0, first, last))
+
+    def test_two_receivers_sending_at_once_are_not_linked(self):
+        first = {"A": 0.0, "B": 50.0}
+        last = {"A": 100.0, "B": 100.0}
+        self.assertIsNone(self.link("A", 100.0, first, last))
+        self.assertIsNone(self.link("B", 100.0, first, last))
+
+    def test_address_without_port_is_not_a_key(self):
+        self.assertIsNone(phone.link_airplay_successor(
+            "X", ["AIRPLAY TARGET: 192.168.1.2"], 0.0, {}.get, {}.get))
+
+
 class ForegroundRuleTests(unittest.TestCase):
     def test_per_packet_uuid_means_foreground(self):
         self.assertIn(FOREGROUND, decode(OVERFLOW, [SPOTIFY]))

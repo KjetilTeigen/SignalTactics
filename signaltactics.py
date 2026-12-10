@@ -44,7 +44,9 @@ from st_utils import KalmanFilter, calc_dist, parse_uuids, parse_cod
 import st_classic
 import st_recorder
 from st_phone_state import (apply_mobile_data, apply_lock_state, track_app_uuids, update_shown_states,
-                            note_app_name, is_app_name, link_nearby_hash, reset as reset_phone_state)
+                            note_app_name, is_app_name, link_nearby_hash, link_airplay_successor,
+                            airplay_key, airplay_shared,
+                            reset as reset_phone_state)
 from st_winrt import single_packet as winrt_single_packet
 from decoders.apple_continuity import APP_UUIDS, gatt_identity, airplay_identity
 import decoders.registry as decoder_registry
@@ -293,6 +295,18 @@ def master_telemetry_callback(device, adv):
                                  lambda a: (SHARED_DEVICES.get(a) or {}).get("last_seen"))
         if _link:
             dev["intel"].append(_link)
+        _succ = dev.get("successor")
+        if _succ and rssi > -127 and airplay_key(dev["intel"]):
+            # The old address is sending again after the hand-over: two receivers.
+            undo_hand_over(addr, _succ)
+            airplay_shared(airplay_key(dev["intel"]))
+        _prev = link_airplay_successor(addr, dev["intel"], time.time(),
+                                       lambda a: (SHARED_DEVICES.get(a) or {}).get("first_seen"),
+                                       lambda a: (SHARED_DEVICES.get(a) or {}).get("last_seen"))
+        if _prev:
+            hand_over(_prev, addr, dev, "same AirPlay address")
+        if dev.get("successor_of"):
+            dev["intel"].append(f"SAME AIRPLAY TARGET AS {dev['successor_of']}")
     
     dev["velocity"] = round(smooth_rssi - old_rssi, 2)
     dev["rssi"] = round(smooth_rssi, 1)
@@ -1049,6 +1063,41 @@ async def handle_data(request):
 _BAD_RECORDS = set()
 
 
+def hand_over(old_addr, new_addr, dev, why):
+    """A device moved to a new address: carry its identity over, point the old
+    entry at the new one (the UI's locked target follows it), and keep a
+    running recording on the device."""
+    global ACTIVE_RECORDING
+    old = SHARED_DEVICES.get(old_addr) or {}
+    dev["successor_of"] = old_addr
+    old["successor"] = new_addr
+    for key in ("verified_type", "verified_name"):
+        if old.get(key) and not dev.get(key):
+            dev[key] = old[key]
+    if dev.get("verified_type"):
+        dev["dtype"], dev["name"] = dev["verified_type"], dev.get("verified_name") or dev["verified_type"]
+    if not dev.get("_state_tag") and old.get("_state_tag"):
+        dev["_state_tag"] = old["_state_tag"]
+    rec = ACTIVE_RECORDING
+    if rec is not None and rec.device == old_addr:
+        rec.device = new_addr
+    log_event(new_addr, dev.get("name", ""), "addr",
+              f"{dev.get('name', '')}: new address {new_addr} (was {old_addr}, {why})")
+
+
+def undo_hand_over(old_addr, new_addr):
+    old = SHARED_DEVICES.get(old_addr) or {}
+    new = SHARED_DEVICES.get(new_addr) or {}
+    old.pop("successor", None)
+    if new.get("successor_of") == old_addr:
+        new.pop("successor_of", None)
+        if new.get("verified_type") and new.get("verified_type") == old.get("verified_type"):
+            new.pop("verified_type", None); new.pop("verified_name", None)
+            new["name"], new["dtype"] = "Unknown Device", ""
+    log_event(old_addr, old.get("name", ""), "addr",
+              f"{old.get('name', '')}: still sending, so {new_addr} is another device")
+
+
 def device_payload(mac, dev):
     """One device as the UI expects it. Missing fields get safe defaults."""
     g = dev.get
@@ -1070,6 +1119,8 @@ def device_payload(mac, dev):
         "appSwitches": g("_app_switches", 0),   # count of foreground app UUID changes this session
         # Last lock / mobile-data reading (st_phone_state.update_shown_states).
         "sticky": [v for v in (g("_shown") or {}).values() if v],
+        "successor": g("successor"),         # newer address of the same device
+        "successorOf": g("successor_of"),    # older address of the same device
     }
 
 

@@ -80,9 +80,19 @@ A marked MacBook Pro recording (each change repeated twice) shows:
 | Screen lock / unlock | no change | none |
 | AirDrop off | no change in this message | none |
 
-Closing the lid stopped advertising altogether (seen once, not labelled).
-The `0x16` body stayed the same through all of these and differs from the
-one sent under an earlier address, so it appears to change with the address.
+Closing the lid stops advertising. On every wake (three lid cycles) the Mac
+comes back with a new random address and a new type `0x16` body, while the
+AirPlay address, port, flags and seed stay the same; the `0x16` body does not
+change while the address stays.
+
+**Following a receiver across addresses.** When a new address sends an
+AirPlay address and port that an address which has since gone quiet sent
+before, the scanner treats it as the same receiver: the new row gets
+`SAME AIRPLAY TARGET AS <old address>`, keeps an identity read by Deep
+Interrogate, a locked target in the UI moves to it, and a running recording
+continues on it. If the old address sends again afterwards, the two are
+different receivers (the same private IP on two networks): the link is undone
+and that address is not linked again in the session.
 
 **Nearby Info details.** With the 3-byte tag present (data flag `0x10`), data
 flags `0x02` and `0x01` each add one byte after the tag, shown raw as

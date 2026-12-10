@@ -36,6 +36,9 @@ Credits
       stops while 0x16 continues; on return the full form comes back with
       the seed raised by 2 (two repeats, MacBook Pro). Screen lock does not
       change it
+    - A Mac takes a new random address and a new 0x16 body on every wake
+      (three lid cycles) while its AirPlay address:port stays; the scanner
+      follows it by that address (st_phone_state.link_airplay_successor)
     - Advertised Tx power is not fixed per device: one iPad sent 17 dBm and
       later 3 dBm, so it does not identify a model
 """
