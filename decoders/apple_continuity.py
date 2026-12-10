@@ -43,6 +43,19 @@ NEARBY_ACTIONS = {
     0x33: "Share Sheet / AirDrop Ready",
 }
 
+# Apps identified by the 128-bit service UUID they advertise while in the
+# foreground on iOS (and the overflow-area bit it hashes to in the background).
+# Identified on a test iPhone (iOS 27.3.1) by opening and closing the app with
+# marks: the UUID appeared each time the app came to the front (4 times) and
+# disappeared each time it was closed or the phone locked (4 times).
+APP_UUIDS = {
+    "3E1D50CD-7E3E-427D-8E1C-B78AA87FE624": "Spotify",
+}
+# Overflow-area bit -> app. A bit is a hash, so another app can share it.
+APP_OVERFLOW_BITS = {
+    96: "Spotify",
+}
+
 # Proximity Pairing (0x07) model IDs. Only entries confirmed by a published
 # source are named; any other ID is shown as hex.
 PP_MODELS = {
@@ -104,6 +117,9 @@ def describe(t, body):
         bits = [n for n in range(128) if body[n // 8] & (0x80 >> (n % 8))]
         if bits:
             tags.append("OVERFLOW AREA: APP SERVICE BIT " + ", ".join(str(n) for n in bits))
+            for n in bits:
+                if n in APP_OVERFLOW_BITS:
+                    tags.append(f"APP RUNNING: {APP_OVERFLOW_BITS[n].upper()} (LIKELY, BIT {n})")
     elif t == 0x0C and len(body) >= 4:
         # clipboard flag (1), IV / sequence number (2), auth tag (1), encrypted (10).
         # The sequence number is little endian: on a test iPhone its low byte

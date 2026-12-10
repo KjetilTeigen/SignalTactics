@@ -1102,7 +1102,10 @@ def apple_continuity(ctx):
         # was gone after each lock (3 times), never while locked.
         vendor = sorted(u for u in service_uuids(ctx) if len(u) == 36)
         if vendor:
-            ctx["intel"].append(f"APP IN FOREGROUND: {vendor[0]} (PHONE UNLOCKED)")
+            app = _apple.APP_UUIDS.get(vendor[0], vendor[0])
+            ctx["intel"].append(f"APP IN FOREGROUND: {app.upper()} (PHONE UNLOCKED)")
+            ctx["intel"][:] = [t for t in ctx["intel"]
+                               if not t.startswith(f"APP RUNNING: {app.upper()} ")]
     if 0x05 not in types:
         while "ACTIVE: AIRDROP" in ctx["intel"]:
             ctx["intel"].remove("ACTIVE: AIRDROP")
