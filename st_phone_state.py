@@ -9,6 +9,8 @@ Two Apple Nearby Info states cannot be read from one packet alone:
 
 Both functions take the decoded tags of one packet and add the state tag in
 place. Pure Python, standard library only.
+
+Contributed by: @KjetilTeigen (TeigenRF)
 """
 import re
 import time
