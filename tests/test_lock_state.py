@@ -97,6 +97,18 @@ class LockStateTests(unittest.TestCase):
         self.assertFalse(any(t.startswith("APP IN FOREGROUND") or t.startswith("PHONE:") for t in tags))
 
 
+class MarkLabelTests(unittest.TestCase):
+    def test_free_text_labels(self):
+        st = lambda label, **kw: lock_check.mark_state(label, **kw)[0]   # noqa: E731
+        self.assertEqual(st("locked"), lock_check.LOCKED)
+        self.assertEqual(st("Unlock"), lock_check.UNLOCKED)
+        self.assertEqual(st("background, still unlocked"), lock_check.UNLOCKED)
+        self.assertEqual(st("open the app"), lock_check.UNLOCKED)
+        self.assertEqual(st("spotify"), lock_check.UNLOCKED)
+        self.assertIsNone(st("wifi off"))
+        self.assertEqual(st("wifi off", locked={"wifi off"}), lock_check.LOCKED)
+
+
 class LockCheckTests(unittest.TestCase):
     def run_check(self, swapped):
         with tempfile.TemporaryDirectory() as d:
@@ -110,6 +122,24 @@ class LockCheckTests(unittest.TestCase):
         self.assertEqual(code, 0, report)
         self.assertIn("Verdict: HOLDS", report)
         self.assertEqual(report.count("AGREES"), 2, report)
+
+    def test_starting_state_mark_is_not_a_toggle(self):
+        with tempfile.TemporaryDirectory() as d:
+            rec = Recording(ADDR, tool="test")
+            rec.started = 0.0
+            for sec in range(60):
+                unl = 10 <= sec < 40
+                rec.add_packet(mfg=ni(0x14 if unl else 0x1C, "AABBCC", handoff=sec == 10), t=float(sec))
+                if unl:
+                    rec.add_packet(mfg=overflow(), uuids=[SPOTIFY], t=sec + 0.5)
+            for t, label in ((3, "locked"), (14, "open spotify"), (45, "locked")):
+                rec.mark(label, t=float(t))
+            lines = []
+            code = lock_check.check(rec.save(d), out=lines.append)
+            report = "\n".join(lines)
+            self.assertEqual(code, 2, report)
+            self.assertIn("Toggles: 1 to unlocked, 1 to locked", report)
+            self.assertIn("CONSISTENT", report)
 
     def test_wrong_marks_are_reported(self):
         code, report = self.run_check(True)
