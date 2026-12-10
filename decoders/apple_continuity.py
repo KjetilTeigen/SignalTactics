@@ -39,6 +39,9 @@ Credits
     - A Mac takes a new random address and a new 0x16 body on every wake
       (three lid cycles) while its AirPlay address:port stays; the scanner
       follows it by that address (st_phone_state.link_airplay_successor)
+    - Nearby Info status bits 0x30: both set on every iPhone seen (3B, 33,
+      3E, 30, 7F), clear on iPad (06, 4E, 42, 0D), Mac (0E, 08) and
+      Apple TV (03); the iPhone family is taken from it
     - Advertised Tx power is not fixed per device: one iPad sent 17 dBm and
       later 3 dBm, so it does not identify a model
 """
@@ -133,13 +136,27 @@ def airplay_identity(tags):
     return None
 
 
+_NI_RAW = re.compile(r"NEARBY INFO RAW: STATUS ([0-9A-F]{2}) FLAGS ([0-9A-F]{2})")
+
+# A stronger family replaces a weaker one on the same row, never the reverse;
+# equal ranks keep the first, so two weak hints cannot flip back and forth.
+FAMILY_RANK = {"Mac / Apple TV": 1, "iPhone / iPad": 2, "Mac": 2, "iPhone": 3}
+
+
 def family_hint(tags):
     """The device family a device's own decoded tags point to, or None.
 
     iPhone          Nearby Info says mobile data is on (a cellular iPad
-                    would match too; they are rare)
+                    would match too; they are rare), or its status byte has
+                    both bits 0x30 set: seen on every iPhone so far (five
+                    status values from at least three iPhones), never on an
+                    iPad, Mac or Apple TV (seven values)
     iPhone / iPad   the learned lock state or an app on screen (iOS and
                     iPadOS behave the same in every recording so far)
+    Mac             not an iPhone by the status bits, Nearby Info data flag
+                    0x01 set and never the mobile-data flag 0x02 (a Mac has
+                    no cellular); one Mac so far, over two key periods, and
+                    no iPad or Apple TV set 0x01
     Mac / Apple TV  the 8-byte AirPlay Target with flags 0x13, sent alike by
                     a MacBook Pro and an Apple TV
     Apple Watch states are decoded on their own and never get a family here.
@@ -148,8 +165,17 @@ def family_hint(tags):
         return None
     if "MOBILE DATA: ON" in tags:
         return "iPhone"
+    status = flags = None
+    for t in tags:
+        m = _NI_RAW.match(t)
+        if m:
+            status, flags = int(m.group(1), 16), int(m.group(2), 16)
+    if status is not None and status & 0x30 == 0x30:
+        return "iPhone"
     if any(t.startswith(("PHONE: ", "APP IN FOREGROUND:")) for t in tags):
         return "iPhone / iPad"
+    if status is not None and flags & 0x01 and not flags & 0x02:
+        return "Mac"
     if any(t.startswith("AIRPLAY RAW: FLAGS 13 ") and t.endswith(" LEN 8") for t in tags):
         return "Mac / Apple TV"
     return None

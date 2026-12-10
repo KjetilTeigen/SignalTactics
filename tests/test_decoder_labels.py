@@ -113,6 +113,19 @@ class FamilyHintTests(unittest.TestCase):
         self.assertIsNone(family_hint(["MOBILE DATA: ON", "STATUS: ON WRIST / UNLOCKED"]))
         self.assertIsNone(family_hint(["WI-FI: ON", "MOBILE DATA: OFF"]))
 
+    def test_mac_from_flag_0x01_without_cellular(self):
+        self.assertEqual(family_hint(["NEARBY INFO RAW: STATUS 0E FLAGS 1D TAG 000000 EXTRA 38"]), "Mac")
+        self.assertEqual(family_hint(["NEARBY INFO RAW: STATUS 08 FLAGS 1D TAG 000000 EXTRA 78"]), "Mac")
+        self.assertIsNone(family_hint(["NEARBY INFO RAW: STATUS 0D FLAGS 1C TAG 000000"]))       # iPad
+        self.assertIsNone(family_hint(["NEARBY INFO RAW: STATUS 03 FLAGS 14 TAG 000000"]))       # Apple TV
+        self.assertEqual(family_hint(["NEARBY INFO RAW: STATUS 7F FLAGS 1D TAG 000000 EXTRA 18"]), "iPhone")
+
+    def test_status_bits_0x30_mean_iphone(self):
+        for status in ("3B", "33", "3E", "30", "7F"):          # iPhones
+            self.assertEqual(family_hint([f"NEARBY INFO RAW: STATUS {status} FLAGS 1C TAG 000000"]), "iPhone")
+        for status in ("06", "4E", "42", "0D", "0E", "08", "03"):   # iPad, Mac, Apple TV
+            self.assertIsNone(family_hint([f"NEARBY INFO RAW: STATUS {status} FLAGS 1C TAG 000000"]))
+
 
 class GattIdentityTests(unittest.TestCase):
     def test_model_identifier_names_the_family(self):
