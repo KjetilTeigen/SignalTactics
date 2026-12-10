@@ -43,6 +43,7 @@ from st_utils import KalmanFilter, calc_dist, parse_uuids, parse_cod
 import st_classic
 import st_recorder
 from st_phone_state import apply_mobile_data, apply_lock_state, reset as reset_phone_state
+from decoders.apple_continuity import APP_UUIDS
 import decoders.registry as decoder_registry
 import decoders.passive as decoders_passive
 
@@ -79,6 +80,8 @@ WATCHLIST = (
 )
 WATCH_REAPPEAR_S = 600
 WATCH_SEEN = {}     # address -> last time it was seen with a watchlist tag
+APP_UUID_HOLD_S = 6     # a foreground app UUID counts as present this long after its last advert
+APP_UUIDS_UP = {k.upper(): v for k, v in APP_UUIDS.items()}
 
 
 def check_watchlist(addr, dev):
@@ -286,6 +289,33 @@ def master_telemetry_callback(device, adv):
             if _prev_tag and _prev_tag != _now_tag:
                 log_event(addr, _dname, "state", f"{_dname}: {_prev_tag} -> {_now_tag}")
             dev[_key] = _now_tag
+
+    # Foreground app UUID change (Apple): an iOS app on screen advertises its
+    # own 128-bit service UUID, so a change in the set of vendor UUIDs marks an
+    # app switch, a passive cue for app tours. iOS interleaves adverts that
+    # carry the UUID with Nearby Info adverts that do not, so a UUID counts as
+    # present until it has been absent for APP_UUID_HOLD_S (no per-packet flap).
+    # The BlueZ path keeps a cumulative UUID cache, so it is skipped.
+    if "Apple" in (vendor_name or "") and "Adapter" not in dbus_props:
+        _now = time.time()
+        _last = dev.setdefault("_uuid_last", {})
+        for _u in (adv.service_uuids or []):
+            if len(_u) == 36:
+                _last[_u.upper()] = _now
+        for _u in [k for k, t in _last.items() if _now - t > APP_UUID_HOLD_S]:
+            del _last[_u]
+        _active = frozenset(_last)
+        _prev_u = dev.get("_fg_uuids")
+        if _prev_u is not None and _active != _prev_u:
+            _added = sorted(_active - _prev_u)
+            if _added:
+                _app = APP_UUIDS_UP.get(_added[0], f"UNKNOWN APP ({_added[0][:8]})")
+                log_event(addr, _dname, "appuuid", f"{_dname}: app on screen -> {_app}")
+                dev["_app_switch_at"] = _now
+            elif not _active:
+                log_event(addr, _dname, "appuuid", f"{_dname}: app left screen")
+                dev["_app_switch_at"] = _now
+        dev["_fg_uuids"] = _active
 
     _near = dev.get("distance", 9999) <= APP_CONFIG.get("alert_threshold", 0.1)
     if _near and not dev.get("_near", False):
@@ -1015,6 +1045,7 @@ def device_payload(mac, dev):
         "blocked": g("blocked", False), "svc_resolved": g("svc_resolved", False),
         "uuid_names": g("uuid_names", ""), "intel": g("intel", []), "gatt_data": g("gatt_data", []),
         "capSeen": g("_cap_t"),   # replay only: when the capture last heard the device
+        "appSwitch": g("_app_switch_at"),   # epoch s of the last foreground app UUID change
     }
 
 

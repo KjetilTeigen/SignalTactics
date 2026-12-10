@@ -79,6 +79,8 @@
         .event-time { color: var(--sub); font-family: monospace; font-size: 0.72rem; flex-shrink: 0; }
         .event-text { color: var(--text); word-break: break-word; }
         .event-proximity .event-text { color: var(--accent); font-weight: bold; }
+        .event-appuuid .event-text { color: #58c4b0; }
+        .app-dot { color: #58c4b0; margin-left: 6px; font-size: 0.7rem; vertical-align: middle; }
         .events-empty { color: var(--sub); font-size: 0.78rem; padding: 6px 0; }
         #trend-box { height: 180px; width: 100%; }
         .trend-stats { display: flex; justify-content: space-around; font-size: 0.85rem; color: var(--sub); padding: 0 20px; }
@@ -1083,7 +1085,7 @@
             const intel = stateB + infoB;
             const vel = dv.velocity || 0;
             const details = (showDetails || isT) ? detailTags(dv) : '';
-            const nameLine = `<div><span class="cat-dot" style="background:${cat.color};" title="${e(cat.label)}"></span>${icon ? icon + ' ' : ''}<span class="dev-name">${e(dv.name)}</span>${isAlert ? '<span class="alert-badge">PROXIMITY</span>' : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}</div>`;
+            const nameLine = `<div><span class="cat-dot" style="background:${cat.color};" title="${e(cat.label)}"></span>${icon ? icon + ' ' : ''}<span class="dev-name">${e(dv.name)}</span>${isAlert ? '<span class="alert-badge">PROXIMITY</span>' : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}${dv.appSwitch && (nowS - dv.appSwitch) < 5 ? '<span class="app-dot" title="foreground app UUID changed">\u25CF</span>' : ''}</div>`;
             const sigCell = `<td>
                     <span style="font-family:monospace; font-weight:bold; font-size:1.1rem;">${e(dv.rssi)}</span>
                     <small class="${vel > 0 ? 'vel-pos' : 'vel-neg'}" style="font-size:0.85rem;"> ${vel > 0 ? '+' : ''}${e(vel)}</small>
@@ -1498,7 +1500,8 @@
             list.innerHTML = events.slice().reverse().map(e => {
                 const t = new Date(e.t).toLocaleTimeString();
                 const cls = e.kind === 'proximity' ? 'event-row event-proximity'
-                          : e.kind === 'alert' ? 'event-row event-alert' : 'event-row';
+                          : e.kind === 'alert' ? 'event-row event-alert'
+                          : e.kind === 'appuuid' ? 'event-row event-appuuid' : 'event-row';
                 let txt = escEvent(e.text);
                 const arrow = String(e.text).lastIndexOf(' -> ');
                 if (e.kind === 'state' && arrow > 0) {
