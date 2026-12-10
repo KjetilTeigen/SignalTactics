@@ -52,6 +52,7 @@ Most Bluetooth scanners stop at a list: an address, a name, a signal. SignalTact
 | LG webOS TV | `ON` · `STANDBY (Ready)` · `DEEP STANDBY` |
 | Samsung TV | `SCREEN ON / ACTIVE` · `ART MODE / STANDBY` · `STANDBY / SCREEN OFF` · `IDLE / BACKGROUND` · `DEEP SLEEP (SOC OFF)` |
 | Android TV / Google Cast box | `AWAKE / CAST READY` (goes silent when it sleeps) |
+| iPhone / iPad | `PHONE: UNLOCKED` · `PHONE: LOCKED` (learned per key period from an app on screen) · `APP IN FOREGROUND` · `MOBILE DATA: ON / OFF` |
 | Apple Watch | `ON WRIST / UNLOCKED` · `OFF WRIST / LOCKED` |
 | AirTag / Find My accessory | `FINDMY OFFLINE BEACON` (separated from its owner) |
 | Meta Quest | `IN USE / ACTIVE` · `OFF FACE / ASLEEP` |
