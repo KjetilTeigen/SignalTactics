@@ -80,7 +80,8 @@
         .event-text { color: var(--text); word-break: break-word; }
         .event-proximity .event-text { color: var(--accent); font-weight: bold; }
         .event-appuuid .event-text { color: #58c4b0; }
-        .app-dot { color: #58c4b0; margin-left: 6px; font-size: 0.7rem; vertical-align: middle; }
+        .uuid-count { color: #58c4b0; margin-left: 6px; vertical-align: middle; font-family: monospace; opacity: 0.85; }
+        .uuid-count.fresh { color: #8be0d0; font-weight: bold; opacity: 1; }
         .events-empty { color: var(--sub); font-size: 0.78rem; padding: 6px 0; }
         #trend-box { height: 180px; width: 100%; }
         .trend-stats { display: flex; justify-content: space-around; font-size: 0.85rem; color: var(--sub); padding: 0 20px; }
@@ -1085,7 +1086,7 @@
             const intel = stateB + infoB;
             const vel = dv.velocity || 0;
             const details = (showDetails || isT) ? detailTags(dv) : '';
-            const nameLine = `<div><span class="cat-dot" style="background:${cat.color};" title="${e(cat.label)}"></span>${icon ? icon + ' ' : ''}<span class="dev-name">${e(dv.name)}</span>${isAlert ? '<span class="alert-badge">PROXIMITY</span>' : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}${dv.appSwitch && (nowS - dv.appSwitch) < 5 ? '<span class="app-dot" title="foreground app UUID changed">\u25CF</span>' : ''}</div>`;
+            const nameLine = `<div><span class="cat-dot" style="background:${cat.color};" title="${e(cat.label)}"></span>${icon ? icon + ' ' : ''}<span class="dev-name">${e(dv.name)}</span>${isAlert ? '<span class="alert-badge">PROXIMITY</span>' : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}${dv.appSwitches ? `<span class="uuid-count${dv.appSwitch && (nowS - dv.appSwitch) < 5 ? ' fresh' : ''}" title="foreground app UUID updates" style="font-size:${Math.min(0.62 + dv.appSwitches * 0.03, 0.9)}rem">\u25CF${dv.appSwitches}</span>` : ''}</div>`;
             const sigCell = `<td>
                     <span style="font-family:monospace; font-weight:bold; font-size:1.1rem;">${e(dv.rssi)}</span>
                     <small class="${vel > 0 ? 'vel-pos' : 'vel-neg'}" style="font-size:0.85rem;"> ${vel > 0 ? '+' : ''}${e(vel)}</small>
